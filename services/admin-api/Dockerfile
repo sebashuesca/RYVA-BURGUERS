@@ -9,6 +9,8 @@ COPY requirements.base.txt ./requirements.base.txt
 RUN pip install --no-cache-dir -r requirements.base.txt
 
 COPY _common ./_common
+COPY alembic.ini ./alembic.ini
+COPY alembic ./alembic
 COPY admin-api/app ./app
 
 RUN adduser --disabled-password --gecos "" appuser && chown -R appuser:appuser /app
