@@ -151,8 +151,8 @@ services:
 
   admin-api:
     build:
-      context: ./services
-      dockerfile: admin-api/Dockerfile
+      context: .
+      dockerfile: services/admin-api/Dockerfile
     container_name: ryva-admin-api
     restart: unless-stopped
     env_file:

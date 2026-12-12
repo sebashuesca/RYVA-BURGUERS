@@ -5,13 +5,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.base.txt ./requirements.base.txt
+COPY services/requirements.base.txt ./requirements.base.txt
 RUN pip install --no-cache-dir -r requirements.base.txt
 
-COPY _common ./_common
-COPY alembic.ini ./alembic.ini
-COPY alembic ./alembic
-COPY admin-api/app ./app
+COPY services/_common ./_common
+COPY services/alembic.ini ./alembic.ini
+COPY services/alembic ./alembic
+COPY backend ./backend
+COPY services/admin-api/app ./app
 
 RUN adduser --disabled-password --gecos "" appuser && chown -R appuser:appuser /app
 USER appuser
