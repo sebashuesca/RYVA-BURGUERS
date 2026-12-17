@@ -24,9 +24,13 @@ Sirve para arrancar la siguiente sesión (despliegue real en GCP o Día 9) sin r
   | `e07bf5e` | POS y bandeja ADMIN |
   | `04d6fb8` | Gateway: SPA en el mismo origen, CSP y stream sin buffer |
   | `372d099` | Kit de despliegue GCP (`deploy/gcp/`) |
-  | (cierre) | README y este checkpoint, más la corrección de la revisión final de la rama |
+  | `6e76bfd` | README y este checkpoint |
+  | `b3f76e2` | Revisión final: `CLIENT_IP_HEADER`/`TRUSTED_PROXY_HOPS` inválidos (o `x-real-ip` con un CIDR `/0`) impiden arrancar identity; por request se usa la IP del par, nunca una cabecera |
+  | `781b35a` | Revisión final: el seguimiento no borra un token reemitido por otra pestaña |
+  | `fa38460` | Revisión final: el SPA envía sus propias cabeceras de seguridad (en Cloud Run no hay gateway) |
+  | (cierre) | Conteos definitivos en este checkpoint |
 
-- Pruebas: backend 324 en verde y frontend 87 en verde (antes de la revisión final; ver el último commit para el conteo definitivo).
+- Pruebas: backend 336 en verde y frontend 88 en verde (tras la revisión final).
 - Humo local por el gateway: pedido web `TRANSFER` → reintento con la misma clave (mismo pedido, token nuevo; el viejo da 404) → declarar → **no** entra a cocina → ADMIN confirma → el ticket llega por el stream del KDS en 0,04 s. El SPA carga el menú real bajo la CSP sin errores de consola.
 - BD de desarrollo: se sembró el catálogo demo y las tres cuentas dev durante el humo; sus contraseñas quedaron rotadas a valores aleatorios que nadie conoce. Para usarlas: `docker compose exec admin-api python -m backend.scripts.seed_demo --reset-dev-passwords`.
 
@@ -56,6 +60,9 @@ Para iterar en el frontend sin Docker: `cd frontend; npx vitest run; npx tsc --n
 - **Deuda menor aparcada** (detalle en el ledger del plan):
   - La llamada del autorizador del stream no tiene timeout: una consulta colgada en la BD frena pings y la detección de desconexión.
   - `X-Forwarded-For` en varias líneas de cabecera solo lee la primera.
+  - Un `401` tardío de un token anterior puede cerrar una sesión recién iniciada (`AuthProvider` no compara el token usado con el vigente).
+  - Tras un `4xx` definitivo (p. ej. `422`) el checkout conserva la clave pendiente: «Reintentar envío» vuelve a fallar hasta pulsar «Descartar».
+  - Si la pestaña se cierra tras perder la respuesta, la clave pendiente (en `sessionStorage`) se pierde y un nuevo envío duplica el pedido.
   - El POS no guarda la clave pendiente entre recargas (si se pierde la respuesta tras los 3 reintentos, el cajero podría repetir la venta).
   - Un evento del stream que llegue durante el `GET /tickets` de re-sincronización puede quedar tapado por la foto hasta el siguiente evento.
   - Siguen las del Día 7: `_role_of` duplicado, `joinedload` que bloquea la fila del rol, una conexión Redis por login, warning de Starlette/anyio y BD única compartida.
