@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from .domain.errors import (
+    AuthenticationError,
     ConflictError,
     DomainError,
     InvalidCommandError,
@@ -20,6 +21,7 @@ DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     PaymentStateConflict: status.HTTP_409_CONFLICT,
     InvalidCommandError: status.HTTP_422_UNPROCESSABLE_ENTITY,
     ConflictError: status.HTTP_409_CONFLICT,
+    AuthenticationError: status.HTTP_401_UNAUTHORIZED,
 }
 
 

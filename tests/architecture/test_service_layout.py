@@ -18,7 +18,7 @@ from tests.support.architecture_rules import (
 )
 
 SERVICES_DIR = Path(__file__).resolve().parents[2] / "services"
-LAYERED_SERVICES = ["orders", "notification-worker", "admin-api", "kitchen"]
+LAYERED_SERVICES = ["identity", "catalog", "orders", "notification-worker", "admin-api", "kitchen"]
 
 
 # --- Código real -------------------------------------------------------------------------

@@ -33,6 +33,12 @@ class InvalidCommandError(DomainError):
     code = "invalid_command"
 
 
+class AuthenticationError(DomainError):
+    """Credenciales inválidas. El mensaje nunca distingue correo inexistente de contraseña errónea."""
+
+    code = "invalid_credentials"
+
+
 class ConflictError(DomainError):
     """Conflicto de unicidad o integridad referencial (duplicados, entidades en uso)."""
 

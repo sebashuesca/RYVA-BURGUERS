@@ -1,15 +1,15 @@
-from datetime import datetime, timedelta, timezone
-import os
-import uuid
+"""Adaptador HTTP de autenticación: dependencias FastAPI (Bearer JWT + RBAC) y hashing Argon2id."""
+
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-import jwt
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
+
 from .db import get_db
 from .models import User
+from .repositories.user_repository import get_active_user_by_id
+from .security.tokens import read_user_id
 
 _hasher = PasswordHasher(type=Type.ID)
 _bearer = HTTPBearer(auto_error=False)
@@ -31,54 +31,9 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
         return False
 
 
-def _jwt_settings() -> tuple[str, str, int]:
-    secret = os.getenv("JWT_SECRET_KEY", "")
-    if len(secret) < 24:
-        raise RuntimeError("JWT_SECRET_KEY debe configurarse con al menos 24 caracteres")
-    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
-    expire_minutes = int(os.getenv("JWT_EXPIRE_MINUTES", "480"))
-    return secret, algorithm, expire_minutes
-
-
-def create_access_token(user: User) -> str:
-    """Emite un JWT firmado con identificador de usuario y rol."""
-    secret, algorithm, expire_minutes = _jwt_settings()
-    now = datetime.now(timezone.utc)
-    payload = {
-        "sub": str(user.id),
-        "role": user.role.nombre if user.role else "",
-        "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(minutes=expire_minutes)).timestamp()),
-    }
-    return jwt.encode(payload, secret, algorithm=algorithm)
-
-
-def authenticate_user(db: Session, correo: str, password: str) -> User | None:
-    """Autentica un usuario activo por correo y contraseña Argon2id."""
-    user = db.scalar(
-        select(User)
-        .options(joinedload(User.role))
-        .where(User.correo == correo.strip().lower(), User.activo.is_(True))
-    )
-    if not user or not verify_password(password, user.password_hash):
-        return None
-    return user
-
-
 def _resolve_user_from_token(token: str, db: Session) -> User | None:
-    try:
-        secret, algorithm, _ = _jwt_settings()
-        payload = jwt.decode(token, secret, algorithms=[algorithm])
-        user_id = uuid.UUID(str(payload["sub"]))
-    except (jwt.PyJWTError, ValueError, KeyError, RuntimeError):
-        return None
-
-    user = db.scalar(
-        select(User)
-        .options(joinedload(User.role))
-        .where(User.id == user_id, User.activo.is_(True))
-    )
-    return user
+    user_id = read_user_id(token)
+    return get_active_user_by_id(db, user_id) if user_id else None
 
 
 def get_current_user(

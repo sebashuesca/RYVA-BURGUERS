@@ -2,21 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 import uuid
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
-
-
-class LoginIn(BaseModel):
-    correo: EmailStr
-    password: str = Field(min_length=1)
-
-
-class TokenOut(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    role: str
-    user_id: uuid.UUID
-    nombre: str
-    must_change_password: bool
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class RoleOut(BaseModel):
@@ -45,37 +31,6 @@ class CategoryOut(BaseModel):
     nombre: str
     orden: int
     activo: bool
-
-
-class CatalogModifierOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    nombre: str
-    precio_extra: Decimal
-
-
-class CatalogModifierGroupOut(BaseModel):
-    id: uuid.UUID
-    nombre: str
-    minimo: int
-    maximo: int
-    modifiers: list[CatalogModifierOut]
-
-
-class CatalogProductOut(BaseModel):
-    id: uuid.UUID
-    nombre: str
-    precio: Decimal
-    disponible: bool
-    modifier_groups: list[CatalogModifierGroupOut]
-
-
-class CatalogCategoryOut(BaseModel):
-    id: uuid.UUID
-    nombre: str
-    orden: int
-    products: list[CatalogProductOut]
 
 
 class ModifierSelectionIn(BaseModel):
