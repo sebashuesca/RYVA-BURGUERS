@@ -45,6 +45,18 @@ class PasswordChangeRequired(DomainError):
     code = "password_change_required"
 
 
+class AuthenticationRequired(DomainError):
+    """La operación exige un usuario autenticado."""
+
+    code = "authentication_required"
+
+
+class AccessDenied(DomainError):
+    """El usuario autenticado no tiene el rol requerido."""
+
+    code = "forbidden"
+
+
 class ConflictError(DomainError):
     """Conflicto de unicidad o integridad referencial (duplicados, entidades en uso)."""
 

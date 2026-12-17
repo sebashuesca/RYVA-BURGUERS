@@ -10,6 +10,7 @@ from tests.support.factories import (
     create_user_and_login,
     create_web_order,
     order_payload,
+    order_token_header,
 )
 from tests.support.redis_helpers import count_kitchen_messages, wait_for_kitchen_order
 
@@ -87,7 +88,8 @@ def test_staff_accept_endpoint_enforces_p0_and_accepts_cash(db_session, apps, se
     transfer = create_web_order(apps["orders"], product, termino, "TRANSFER")
     cash = create_web_order(apps["orders"], product, termino, "CASH")
 
-    assert apps["orders"].post(f"/orders/{transfer['id']}/payment/declare").json()["estado"] == "DECLARED"
+    declared = apps["orders"].post(f"/orders/{transfer['id']}/payment/declare", headers=order_token_header(transfer))
+    assert declared.json()["estado"] == "DECLARED"
 
     blocked = apps["orders"].post(f"/orders/{transfer['id']}/accept", headers=auth_header(cashier_token))
     assert blocked.status_code == 403

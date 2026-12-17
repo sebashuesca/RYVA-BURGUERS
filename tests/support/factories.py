@@ -11,12 +11,25 @@ from _common.models import Modifier, Product, Role, User
 from _common.security.passwords import hash_password
 
 
+NON_SEEDED_ROLES = frozenset({"CUSTOMER"})
+
+
+def _get_role(db_session: Session, role_name: str) -> Role:
+    role = db_session.scalar(select(Role).where(Role.nombre == role_name))
+    if role is None and role_name in NON_SEEDED_ROLES:
+        # Rol de cliente: no forma parte del seed de personal; se crea solo para pruebas.
+        role = Role(nombre=role_name)
+        db_session.add(role)
+        db_session.commit()
+    assert role is not None, f"Rol {role_name} no sembrado"
+    return role
+
+
 def create_user(
     db_session: Session, role_name: str, *, must_change_password: bool = False
 ) -> tuple[User, str]:
     """Crea un usuario activo con contraseña efímera. Por defecto ya rotado (personal operativo)."""
-    role = db_session.scalar(select(Role).where(Role.nombre == role_name))
-    assert role is not None, f"Rol {role_name} no sembrado"
+    role = _get_role(db_session, role_name)
     ephemeral_secret = secrets.token_urlsafe(20)
     user = User(
         role_id=role.id,
@@ -69,6 +82,11 @@ def order_payload(
             {"product_id": str(product.id), "cantidad": cantidad, "modifier_ids": [str(termino.id)]}
         ],
     }
+
+
+def order_token_header(order: dict) -> dict[str, str]:
+    """Cabecera con el token de seguimiento devuelto una sola vez al crear el pedido."""
+    return {"X-Order-Token": order["tracking_token"]}
 
 
 def create_web_order(orders_client: TestClient, product: Product, termino: Modifier, payment_method: str) -> dict:

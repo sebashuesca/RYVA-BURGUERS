@@ -6,11 +6,13 @@ Orquesta idempotencia -> catálogo (repositorio) -> precios (dominio) -> regla d
 aprobación, evento ORDER_CREATED en el outbox) -> comanda a cocina solo si la regla lo permite.
 """
 
+import secrets
 import uuid
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..domain.order_access import hash_tracking_token
 from ..domain.order_entry import EntryDecision, decide_entry
 from ..domain.order_pricing import PricedOrder, price_items
 from ..messaging.kitchen_publisher import safe_publish_kitchen_order
@@ -28,6 +30,7 @@ def _persist(
     *,
     actor_user_id: uuid.UUID | None,
     origen: str,
+    tracking_token_hash: str,
 ) -> Order:
     now = utcnow()
     order = Order(
@@ -37,6 +40,7 @@ def _persist(
         total=priced.total,
         tiempo_estimado=payload.tiempo_estimado,
         idempotency_key=payload.idempotency_key,
+        tracking_token_hash=tracking_token_hash,
     )
     db.add(order)
     db.flush()
@@ -95,29 +99,41 @@ def create_order(
     *,
     actor_user_id: uuid.UUID | None = None,
     direct_pos: bool = False,
-) -> tuple[Order, bool]:
-    """Devuelve `(pedido, creado_ahora)`. Reintentos con la misma `idempotency_key` no duplican."""
+) -> tuple[Order, bool, str | None]:
+    """
+    Devuelve `(pedido, creado_ahora, token_de_seguimiento)`. Reintentos con la misma
+    `idempotency_key` no duplican y no vuelven a entregar el token (None). Solo se guarda su hash.
+    """
     existing = load_order_by_idempotency(db, payload.idempotency_key)
     if existing:
-        return existing, False
+        return existing, False, None
 
     products = load_products_for_order(db, (item.product_id for item in payload.items))
     priced = price_items(payload.items, products)
     decision = decide_entry(direct_pos=direct_pos, payment_method=payload.payment_method)
     origen = "POS" if direct_pos else payload.origen
+    tracking_token = secrets.token_urlsafe(24)
 
-    order = _persist(db, payload, priced, decision, actor_user_id=actor_user_id, origen=origen)
+    order = _persist(
+        db,
+        payload,
+        priced,
+        decision,
+        actor_user_id=actor_user_id,
+        origen=origen,
+        tracking_token_hash=hash_tracking_token(tracking_token),
+    )
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raced = load_order_by_idempotency(db, payload.idempotency_key)
         if raced:
-            return raced, False
+            return raced, False, None
         raise
 
     loaded = load_order_full(db, order.id)
     assert loaded is not None
     if decision.publish_to_kitchen:
         safe_publish_kitchen_order(loaded)
-    return loaded, True
+    return loaded, True, tracking_token

@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from _common.use_cases.order_transitions import reject_order
-from tests.support.factories import auth_header, create_user_and_login, create_web_order
+from tests.support.factories import auth_header, create_user_and_login, create_web_order, order_token_header
 from tests.support.kitchen_helpers import accept_web_order, create_pos_order, force_order_state
 
 
@@ -28,7 +28,7 @@ def test_queue_shows_only_orders_ready_to_cook_in_fifo_order(new_session, apps, 
     web_pending_cash = create_web_order(orders, product, termino, "CASH")
     web_pending_transfer = create_web_order(orders, product, termino, "TRANSFER")
     web_declared_transfer = create_web_order(orders, product, termino, "TRANSFER")
-    orders.post(f"/orders/{web_declared_transfer['id']}/payment/declare")
+    orders.post(f"/orders/{web_declared_transfer['id']}/payment/declare", headers=order_token_header(web_declared_transfer))
     pos_transfer = create_pos_order(orders, staff["CASHIER"], product, termino, "TRANSFER")
     inconsistent_transfer = create_web_order(orders, product, termino, "TRANSFER")
     force_order_state(new_session, inconsistent_transfer["id"], "ACCEPTED")  # pago sigue PENDING

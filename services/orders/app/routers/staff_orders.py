@@ -27,7 +27,8 @@ def create_pos_order(
 ) -> OrderOut:
     """Pedido del portal privado: CASH/LOCAL_CARD directo a cocina; TRANSFER espera al ADMIN."""
     pos_payload = payload.model_copy(update={"origen": "POS"})
-    order, created = create_order_uc(db, pos_payload, actor_user_id=staff_user.id, direct_pos=True)
+    # El personal ve el pedido completo por rol; el token de seguimiento no aplica aquí.
+    order, created, _tracking_token = create_order_uc(db, pos_payload, actor_user_id=staff_user.id, direct_pos=True)
     if not created:
         response.status_code = status.HTTP_200_OK
     return OrderOut.model_validate(order)

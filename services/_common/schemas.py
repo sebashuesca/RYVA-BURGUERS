@@ -61,7 +61,7 @@ class OrderCreateIn(BaseModel):
     origen: Literal["WEB", "POS"] = "WEB"
     payment_method: Literal["CASH", "LOCAL_CARD", "TRANSFER"] = "CASH"
     tiempo_estimado: int | None = Field(default=None, ge=1, le=240)
-    idempotency_key: str = Field(min_length=4, max_length=128)
+    idempotency_key: str = Field(min_length=16, max_length=128)
     items: list[OrderItemCreateIn] = Field(min_length=1)
 
 

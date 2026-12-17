@@ -38,6 +38,8 @@ class Order(Base):
     total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     tiempo_estimado: Mapped[int | None] = mapped_column(Integer, nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    # SHA-256 (hex) del token de seguimiento; el token en claro solo se entrega al crear el pedido.
+    tracking_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     user: Mapped["User | None"] = relationship(back_populates="orders")
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")

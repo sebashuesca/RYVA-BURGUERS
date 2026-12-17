@@ -11,7 +11,7 @@ import uuid
 import pytest
 
 from _common.models import Order
-from tests.support.factories import auth_header, create_user_and_login, create_web_order
+from tests.support.factories import auth_header, create_user_and_login, create_web_order, order_token_header
 from tests.support.redis_helpers import count_kitchen_messages, wait_for_kitchen_order
 from tests.support.telegram_simulator import TelegramBotSimulator
 
@@ -120,7 +120,7 @@ def test_p0_transfer_cannot_be_approved_from_telegram_only_admin_api(
     order = create_web_order(apps["orders"], product, termino, "TRANSFER")
     payment_id = order["payments"][0]["id"]
     if declare_first:
-        declared = apps["orders"].post(f"/orders/{order['id']}/payment/declare")
+        declared = apps["orders"].post(f"/orders/{order['id']}/payment/declare", headers=order_token_header(order))
         assert declared.status_code == 200 and declared.json()["estado"] == "DECLARED"
 
     blocked = _send(apps, f"approve:{order['id']}", secret=webhook_secret)

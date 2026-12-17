@@ -4,7 +4,9 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from .domain.errors import (
+    AccessDenied,
     AuthenticationError,
+    AuthenticationRequired,
     ConflictError,
     DomainError,
     InvalidCommandError,
@@ -24,6 +26,8 @@ DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     ConflictError: status.HTTP_409_CONFLICT,
     AuthenticationError: status.HTTP_401_UNAUTHORIZED,
     PasswordChangeRequired: status.HTTP_403_FORBIDDEN,
+    AuthenticationRequired: status.HTTP_401_UNAUTHORIZED,
+    AccessDenied: status.HTTP_403_FORBIDDEN,
 }
 
 
