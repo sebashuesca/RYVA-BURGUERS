@@ -1,0 +1,131 @@
+/** Checkout público: método de pago, envío idempotente y recuperación de un envío perdido. */
+
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ApiError } from "../api/errors";
+import type { PaymentMethod } from "../api/orders";
+import { cartTotalCents, formatCents, toOrderItems } from "../cart/cartModel";
+import { useCart } from "../cart/useCart";
+import {
+  clearPendingOrder,
+  loadPendingOrder,
+  resumePendingOrder,
+  submitOrder,
+  type SubmittedOrder,
+} from "../orders/submitOrder";
+
+const METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: "CASH", label: "Efectivo al recoger" },
+  { value: "LOCAL_CARD", label: "Tarjeta en el local" },
+  { value: "TRANSFER", label: "Transferencia bancaria" },
+];
+
+function messageFor(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.code === "network" || err.status >= 500) {
+      return "No pudimos confirmar el envío. Tu pedido no se duplicará: pulsa «Reintentar envío».";
+    }
+    if (err.code === "invalid_command") return `Revisa tu pedido: ${err.detail}`;
+    return err.detail;
+  }
+  return "No se pudo enviar el pedido.";
+}
+
+export function CheckoutPage() {
+  const { cart, clear } = useCart();
+  const navigate = useNavigate();
+  const [method, setMethod] = useState<PaymentMethod>("CASH");
+  const [pending, setPending] = useState(loadPendingOrder);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(action: () => Promise<SubmittedOrder>, clearsCart: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { orderId } = await action();
+      if (clearsCart) clear();
+      setPending(null);
+      navigate(`/pedido/${orderId}`);
+    } catch (err) {
+      setPending(loadPendingOrder());
+      setError(messageFor(err));
+      setBusy(false);
+    }
+  }
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    void run(() => submitOrder(toOrderItems(cart), method), true);
+  }
+
+  function discardPending() {
+    clearPendingOrder();
+    setPending(null);
+    setError(null);
+  }
+
+  return (
+    <main>
+      <h1>Confirmar pedido</h1>
+      {pending && (
+        <section aria-label="Pedido sin confirmar">
+          <p>Tienes un envío sin confirmar. Reintentarlo no crea un pedido duplicado.</p>
+          <button
+            type="button"
+            disabled={busy}
+            // Solo vacía el carrito si lo pendiente es justo lo que hay en él.
+            onClick={() =>
+              void run(() => resumePendingOrder(), JSON.stringify(toOrderItems(cart)) === JSON.stringify(pending.items))
+            }
+          >
+            Reintentar envío
+          </button>{" "}
+          <button type="button" disabled={busy} onClick={discardPending}>
+            Descartar
+          </button>
+        </section>
+      )}
+
+      {cart.lines.length === 0 ? (
+        !pending && (
+          <p>
+            Tu carrito está vacío. <Link to="/">Volver al menú</Link>
+          </p>
+        )
+      ) : (
+        <form onSubmit={onSubmit}>
+          <ul>
+            {cart.lines.map((line) => (
+              <li key={line.lineId}>
+                {line.cantidad} × {line.nombre}
+              </li>
+            ))}
+          </ul>
+          <p>Total estimado: ${formatCents(cartTotalCents(cart))}</p>
+          <fieldset>
+            <legend>Forma de pago</legend>
+            {METHODS.map((m) => (
+              <label key={m.value}>
+                <input
+                  type="radio"
+                  name="payment"
+                  value={m.value}
+                  checked={method === m.value}
+                  onChange={() => setMethod(m.value)}
+                />
+                {m.label}
+              </label>
+            ))}
+          </fieldset>
+          {method === "TRANSFER" && <p>Tras enviar, verás los datos para transferir y el botón «Ya transferí».</p>}
+          <button type="submit" disabled={busy || pending !== null}>
+            Confirmar pedido
+          </button>
+        </form>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </main>
+  );
+}
