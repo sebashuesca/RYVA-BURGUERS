@@ -9,6 +9,7 @@ from _common.security.passwords import verify_password
 from _common.security.tokens import create_access_token
 
 from ..schemas.auth import TokenOut
+from .login_throttle import LoginThrottle, throttle_key
 
 INVALID_CREDENTIALS = "Credenciales inválidas"
 
@@ -23,9 +24,16 @@ def issue_token(user: User) -> TokenOut:
     )
 
 
-def login(db: Session, correo: str, password: str) -> TokenOut:
-    """Emite un JWT para un usuario activo; cualquier fallo responde el mismo mensaje genérico."""
+def login(db: Session, correo: str, password: str, *, throttle: LoginThrottle, client_ip: str) -> TokenOut:
+    """
+    Emite un JWT para un usuario activo; cualquier fallo responde el mismo mensaje genérico.
+    Tras demasiados fallos para (correo, IP) responde 429 aunque la contraseña sea correcta.
+    """
+    key = throttle_key(correo, client_ip)
+    throttle.check(key)
     user = get_active_user_by_email(db, correo)
     if user is None or not verify_password(password, user.password_hash):
+        throttle.on_failure(key)
         raise AuthenticationError(INVALID_CREDENTIALS)
+    throttle.on_success(key)
     return issue_token(user)

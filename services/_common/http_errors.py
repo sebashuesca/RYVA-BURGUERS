@@ -14,6 +14,7 @@ from .domain.errors import (
     NotFoundError,
     PasswordChangeRequired,
     PaymentStateConflict,
+    TooManyAttempts,
     TransferP0Violation,
 )
 
@@ -28,6 +29,7 @@ DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     PasswordChangeRequired: status.HTTP_403_FORBIDDEN,
     AuthenticationRequired: status.HTTP_401_UNAUTHORIZED,
     AccessDenied: status.HTTP_403_FORBIDDEN,
+    TooManyAttempts: status.HTTP_429_TOO_MANY_REQUESTS,
 }
 
 
@@ -41,7 +43,9 @@ def status_for(exc: DomainError) -> int:
 def register_domain_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
+        headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, TooManyAttempts) else None
         return JSONResponse(
             status_code=status_for(exc),
             content={"detail": exc.message, "code": exc.code},
+            headers=headers,
         )

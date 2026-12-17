@@ -57,6 +57,16 @@ class AccessDenied(DomainError):
     code = "forbidden"
 
 
+class TooManyAttempts(DomainError):
+    """Demasiados intentos fallidos de autenticación; `retry_after` en segundos."""
+
+    code = "too_many_attempts"
+
+    def __init__(self, message: str, *, retry_after: int) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 class ConflictError(DomainError):
     """Conflicto de unicidad o integridad referencial (duplicados, entidades en uso)."""
 

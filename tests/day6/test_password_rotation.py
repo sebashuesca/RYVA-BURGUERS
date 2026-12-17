@@ -136,6 +136,17 @@ def test_password_change_requires_authentication(apps):
 def test_rotation_is_atomic_when_commit_fails(db_session, new_session, identity_module, seeded):
     user, password = create_user(db_session, "CASHIER", must_change_password=True)
     service = identity_module("services.password_service")
+    throttle_mod = identity_module("services.login_throttle")
+
+    class _NoAttempts:
+        def failures(self, key):
+            return 0
+
+        def record_failure(self, key, window_seconds):
+            return None
+
+        def reset(self, key):
+            return None
 
     class _Boom(RuntimeError):
         pass
@@ -146,7 +157,9 @@ def test_rotation_is_atomic_when_commit_fails(db_session, new_session, identity_
 
         session.commit = _fail
         with pytest.raises(_Boom):
-            service.change_password(session, user.id, password, NEW_PASSWORD)
+            service.change_password(
+                session, user.id, password, NEW_PASSWORD, throttle=throttle_mod.LoginThrottle(_NoAttempts())
+            )
 
     with new_session() as session:
         stored = session.scalar(select(User).where(User.id == user.id))

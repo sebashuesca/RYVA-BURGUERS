@@ -12,19 +12,30 @@ from _common.security.passwords import hash_password, verify_password
 
 from ..schemas.auth import TokenOut
 from .auth_service import issue_token
+from .login_throttle import LoginThrottle, password_change_key
 
 WRONG_CURRENT_PASSWORD = "Contraseña actual incorrecta"
 
 
-def change_password(db: Session, user_id: uuid.UUID, current_password: str, new_password: str) -> TokenOut:
+def change_password(
+    db: Session,
+    user_id: uuid.UUID,
+    current_password: str,
+    new_password: str,
+    *,
+    throttle: LoginThrottle,
+) -> TokenOut:
     """
     Verifica la contraseña actual, aplica la política y, en UNA transacción con la fila
     bloqueada, guarda el nuevo hash y apaga `must_change_password`. Ante cualquier fallo
-    no persiste nada.
+    no persiste nada. Los intentos con la contraseña actual incorrecta cuentan para el límite.
     """
+    key = password_change_key(user_id)
+    throttle.check(key)
     try:
         user = get_active_user_for_update(db, user_id)
         if user is None or not verify_password(current_password, user.password_hash):
+            throttle.on_failure(key)
             raise AuthenticationError(WRONG_CURRENT_PASSWORD)
         validate_new_password(new_password, current_password=current_password, correo=user.correo)
         user.password_hash = hash_password(new_password)
@@ -34,5 +45,6 @@ def change_password(db: Session, user_id: uuid.UUID, current_password: str, new_
     except Exception:
         db.rollback()
         raise
+    throttle.on_success(key)
     # Se emite DESPUÉS del commit para que el token nuevo lleve la versión ya incrementada.
     return issue_token(user)

@@ -2,27 +2,18 @@
 
 import json
 import logging
-import os
 from typing import Any
 
 import redis
 
 from ..models import Order
+from .redis_client import get_redis_client
+
+__all__ = ["KITCHEN_CHANNEL", "build_kitchen_payload", "get_redis_client", "safe_publish_kitchen_order"]
 
 logger = logging.getLogger("ryva.kitchen_publisher")
 
 KITCHEN_CHANNEL = "ryva:kitchen:orders"
-
-
-def get_redis_client() -> redis.Redis:
-    return redis.Redis(
-        host=os.getenv("REDIS_HOST", "redis"),
-        port=int(os.getenv("REDIS_PORT", "6379")),
-        password=os.getenv("REDIS_PASSWORD") or None,
-        decode_responses=True,
-        socket_connect_timeout=2,
-        socket_timeout=2,
-    )
 
 
 def build_kitchen_payload(order: Order) -> dict[str, Any]:
