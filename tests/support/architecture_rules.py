@@ -85,7 +85,8 @@ def check_routers_have_no_private_http_raises(app_dir: Path) -> list[str]:
     for router in sorted((app_dir / "routers").glob("*.py")):
         tree = ast.parse(router.read_text(encoding="utf-8"))
         for node in tree.body:
-            if isinstance(node, ast.FunctionDef) and node.name.startswith("_") and _raises_http_exception(node):
+            is_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            if is_function and node.name.startswith("_") and _raises_http_exception(node):
                 problems.append(f"routers/{router.name}:{node.name} lanza HTTPException (regla de negocio en el router)")
     return problems
 

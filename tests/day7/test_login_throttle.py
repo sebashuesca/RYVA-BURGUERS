@@ -100,6 +100,41 @@ def test_concurrent_reservations_decide_on_reserved_count(throttle_mod):
     assert store.counts["misma-clave"] == 6
 
 
+def test_rotation_policy_failures_do_not_lock_user(db_session, apps, seeded, use_store):
+    """M2: con la contraseña actual correcta, una nueva que no cumple la política da 422, nunca 429."""
+    use_store(FakeAttemptStore())
+    user, password = create_user(db_session, "CASHIER", must_change_password=True)
+    token = _login(apps, user.correo, password).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    for _ in range(7):
+        resp = apps["identity"].post(
+            "/password/change", json={"current_password": password, "new_password": "corta"}, headers=headers
+        )
+        assert resp.status_code == 422, resp.text
+
+    ok = apps["identity"].post(
+        "/password/change",
+        json={"current_password": password, "new_password": "rotada-" + hashlib.sha256(password.encode()).hexdigest()},
+        headers=headers,
+    )
+    assert ok.status_code == 200, ok.text
+
+
+def test_wrong_current_password_still_locks_after_policy_failures(db_session, apps, seeded, use_store):
+    """M2: los fallos de política no cuentan, pero la contraseña actual errónea sí sigue bloqueando."""
+    use_store(FakeAttemptStore())
+    user, password = create_user(db_session, "CASHIER", must_change_password=True)
+    token = _login(apps, user.correo, password).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    wrong = {"current_password": "incorrecta-" + password, "new_password": "rotada-" + password[::-1] * 2}
+
+    apps["identity"].post("/password/change", json={"current_password": password, "new_password": "corta"}, headers=headers)
+    for _ in range(5):
+        assert apps["identity"].post("/password/change", json=wrong, headers=headers).status_code == 401
+    assert apps["identity"].post("/password/change", json=wrong, headers=headers).status_code == 429
+
+
 def test_keys_are_hashed_and_lowercased(throttle_mod):
     key = throttle_mod.throttle_key("  Cajero@Ryva-Burgers.com ", "10.0.0.7")
 

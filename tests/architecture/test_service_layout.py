@@ -209,8 +209,13 @@ def test_router_guard_detects_private_helpers_raising_http(tmp_path):
         "def _ensure_staff(user):\n    if not user:\n        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'x')\n",
     )
     _write(tmp_path / "routers/qualified.py", "def _check():\n    raise fastapi.HTTPException(403)\n")
+    _write(
+        tmp_path / "routers/asyncrule.py",
+        "async def _ensure_owner(user):\n    if not user:\n        raise HTTPException(403, 'x')\n",
+    )
 
     assert check_routers_have_no_private_http_raises(tmp_path) == [
+        "routers/asyncrule.py:_ensure_owner lanza HTTPException (regla de negocio en el router)",
         "routers/qualified.py:_check lanza HTTPException (regla de negocio en el router)",
         "routers/rule.py:_ensure_staff lanza HTTPException (regla de negocio en el router)",
     ]
