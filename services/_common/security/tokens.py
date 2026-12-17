@@ -1,5 +1,6 @@
 """Emisión y lectura de JWT. Configuración exclusivamente desde el entorno (.env)."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import os
 import uuid
@@ -25,17 +26,27 @@ def create_access_token(user: User) -> str:
     payload = {
         "sub": str(user.id),
         "role": user.role.nombre if user.role else "",
+        "ver": user.token_version,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=expire_minutes)).timestamp()),
     }
     return jwt.encode(payload, secret, algorithm=algorithm)
 
 
-def read_user_id(token: str) -> uuid.UUID | None:
-    """Devuelve el `sub` de un token válido, o None si está mal formado, vencido o mal firmado."""
+@dataclass(frozen=True)
+class TokenClaims:
+    user_id: uuid.UUID
+    version: int
+
+
+def read_token_claims(token: str) -> TokenClaims | None:
+    """Devuelve `sub` y `ver` de un token válido, o None si está mal formado, vencido o mal firmado.
+
+    Un token sin `ver` (emitido antes de la revocación por versión) cuenta como versión 0.
+    """
     try:
         secret, algorithm, _ = _jwt_settings()
         payload = jwt.decode(token, secret, algorithms=[algorithm])
-        return uuid.UUID(str(payload["sub"]))
-    except (jwt.PyJWTError, ValueError, KeyError, RuntimeError):
+        return TokenClaims(user_id=uuid.UUID(str(payload["sub"])), version=int(payload.get("ver", 0)))
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError, RuntimeError):
         return None

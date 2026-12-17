@@ -114,8 +114,9 @@ def test_full_rotation_flow_unlocks_all_services(new_session, apps, seeded, pend
     assert new_login.status_code == 200 and new_login.json()["must_change_password"] is False
     me = apps["identity"].get("/me", headers=auth_header(new_login.json()["access_token"]))
     assert me.json()["correo"] == acc["user"].correo and me.json()["must_change_password"] is False
-    # El token emitido antes de rotar pertenece al mismo usuario y ya no está bloqueado.
-    assert apps["admin"].get("/orders", headers=auth_header(pending["ADMIN"]["token"])).status_code == 200
+    # Contrato del Día 7: rotar revoca el token emitido antes (versión distinta); el nuevo sí sirve.
+    assert apps["admin"].get("/orders", headers=auth_header(pending["ADMIN"]["token"])).status_code == 401
+    assert apps["admin"].get("/orders", headers=auth_header(tokens["ADMIN"])).status_code == 200
 
 
 def test_rotated_user_can_rotate_again_with_policy(apps, pending):

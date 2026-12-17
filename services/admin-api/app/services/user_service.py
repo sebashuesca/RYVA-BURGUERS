@@ -8,10 +8,16 @@ from _common.security.passwords import hash_password
 from _common.domain.errors import NotFoundError
 from _common.models import Role, User
 
+from _common.domain.session_policy import bump_token_version
+
 from ..repositories import user_repository as repo
 from ..repositories.base import get_or_raise
 from ..schemas.users import UserCreateIn, UserUpdateIn
 from .common import apply_updates, commit_or_conflict
+
+
+# Cambiar cualquiera de estos campos revoca las sesiones vigentes del usuario.
+_SESSION_FIELDS = ("activo", "role_id", "must_change_password")
 
 
 def list_roles(db: Session) -> list[Role]:
@@ -46,6 +52,8 @@ def update_user(db: Session, user_id: uuid.UUID, payload: UserUpdateIn) -> User:
     updates = payload.model_dump(exclude_unset=True)
     if "role_id" in updates:
         get_or_raise(db, Role, updates["role_id"], "Rol")
+    if any(field in updates and updates[field] != getattr(user, field) for field in _SESSION_FIELDS):
+        bump_token_version(user)
     apply_updates(user, updates)
     db.commit()
     db.expire(user, ["role"])

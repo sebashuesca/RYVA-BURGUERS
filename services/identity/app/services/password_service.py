@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from _common.domain.errors import AuthenticationError
 from _common.domain.password_policy import validate_new_password
+from _common.domain.session_policy import bump_token_version
 from _common.repositories.user_repository import get_active_user_for_update
 from _common.security.passwords import hash_password, verify_password
 
@@ -28,8 +29,10 @@ def change_password(db: Session, user_id: uuid.UUID, current_password: str, new_
         validate_new_password(new_password, current_password=current_password, correo=user.correo)
         user.password_hash = hash_password(new_password)
         user.must_change_password = False
+        bump_token_version(user)
         db.commit()
     except Exception:
         db.rollback()
         raise
+    # Se emite DESPUÉS del commit para que el token nuevo lleve la versión ya incrementada.
     return issue_token(user)

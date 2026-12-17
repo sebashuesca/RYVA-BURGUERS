@@ -8,14 +8,20 @@ from .db import get_db
 from .domain.errors import PasswordChangeRequired
 from .models import User
 from .repositories.user_repository import get_active_user_by_id
-from .security.tokens import read_user_id
+from .security.tokens import read_token_claims
 
 _bearer = HTTPBearer(auto_error=False)
 
 
 def _resolve_user_from_token(token: str, db: Session) -> User | None:
-    user_id = read_user_id(token)
-    return get_active_user_by_id(db, user_id) if user_id else None
+    claims = read_token_claims(token)
+    if claims is None:
+        return None
+    user = get_active_user_by_id(db, claims.user_id)
+    # Un token de otra versión fue revocado (rotación de contraseña o edición por un admin).
+    if user is None or claims.version != user.token_version:
+        return None
+    return user
 
 
 PASSWORD_CHANGE_REQUIRED = "Debes cambiar tu contraseña antes de continuar"
