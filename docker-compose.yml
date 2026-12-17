@@ -212,6 +212,7 @@ services:
     environment:
       RYVA_TEST_DATABASE: ryva_burgers_test
       ENABLE_OUTBOX_POLLER: "false"
+      ENABLE_KITCHEN_SUBSCRIBER: "false"
     volumes:
       - ./:/repo:ro
     depends_on:

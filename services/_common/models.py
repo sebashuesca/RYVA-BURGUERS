@@ -298,10 +298,15 @@ class OrderStatusHistory(Base):
     actor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUIDType(), ForeignKey("USERS.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    fecha: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    # Microsegundos: el KDS ordena FIFO por la primera entrada a ACCEPTED.
+    fecha: Mapped[datetime] = mapped_column(PreciseDateTime, nullable=False, default=utcnow)
 
     order: Mapped["Order"] = relationship(back_populates="status_history")
     actor: Mapped["User | None"] = relationship()
+
+    __table_args__ = (
+        Index("ix_order_status_history_order_estado", "order_id", "estado_nuevo"),
+    )
 
 
 class OutboxEvent(Base):

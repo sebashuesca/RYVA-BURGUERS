@@ -118,9 +118,11 @@ def create_order_tx(
     - Validación `minimo <= seleccionados <= maximo` por grupo de modificadores
     - Recálculo estricto de precios y snapshots desde MariaDB
     - Persistencia atómica en ORDERS, ORDER_ITEMS, ORDER_ITEM_MODIFIERS, PAYMENTS,
-      ORDER_STATUS_HISTORY y OUTBOX_EVENTS (solo flujo WEB).
-    - Si `direct_pos=True` (Flujo B /posprivate), persiste directo en ACCEPTED,
-      omite aprobación de Telegram y publica la comanda en Redis Pub/Sub de cocina.
+      ORDER_STATUS_HISTORY y OUTBOX_EVENTS (todo pedido que requiere aprobación).
+    - Si `direct_pos=True` (Flujo B /posprivate) con CASH/LOCAL_CARD, persiste directo en
+      ACCEPTED, omite la aprobación de Telegram y publica la comanda en Redis Pub/Sub de cocina.
+    - Un POS con TRANSFER queda PENDING (pago PENDING) y alerta por outbox, igual que el web,
+      hasta que el ADMIN confirme la transferencia.
     Retorna `(order, created_now)`.
     """
     existing = load_order_by_idempotency(db, payload.idempotency_key)
@@ -196,7 +198,10 @@ def create_order_tx(
     order_total = order_total.quantize(Decimal("0.01"))
     now = utcnow()
 
-    initial_status = "ACCEPTED" if direct_pos else "PENDING"
+    # Solo POS autenticado con cobro presencial (CASH/LOCAL_CARD) entra directo a cocina.
+    # TRANSFER (web o POS) queda PENDING hasta la confirmación bancaria del ADMIN (Regla P0).
+    direct_entry = direct_pos and payload.payment_method in ("CASH", "LOCAL_CARD")
+    initial_status = "ACCEPTED" if direct_entry else "PENDING"
     order = Order(
         user_id=actor_user_id,
         origen="POS" if direct_pos else payload.origen,
@@ -229,7 +234,7 @@ def create_order_tx(
                 )
             )
 
-    payment_status = "CONFIRMED" if (direct_pos and payload.payment_method in ("CASH", "LOCAL_CARD")) else "PENDING"
+    payment_status = "CONFIRMED" if direct_entry else "PENDING"
     db.add(
         Payment(
             order_id=order.id,
@@ -249,7 +254,7 @@ def create_order_tx(
             fecha=now,
         )
     )
-    if not direct_pos:
+    if not direct_entry:
         db.add(
             OutboxEvent(
                 order_id=order.id,
@@ -276,7 +281,7 @@ def create_order_tx(
 
     loaded = load_order_full(db, order.id)
     assert loaded is not None
-    if direct_pos:
-        # Solo el flujo POS autenticado entra directo a cocina; el web espera aprobación.
+    if direct_entry:
+        # Web y TRANSFER esperan aprobación; solo el cobro presencial del POS va directo a cocina.
         safe_publish_kitchen_order(loaded)
     return loaded, True

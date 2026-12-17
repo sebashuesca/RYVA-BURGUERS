@@ -102,8 +102,9 @@ def apps(test_engine):
     orders_app = _load_service_app("orders")
     admin_app = _load_service_app("admin-api")
     notifications_app = _load_service_app("notification-worker")
+    kitchen_app = _load_service_app("kitchen")
 
-    for svc_app in (identity_app, catalog_app, orders_app, admin_app, notifications_app):
+    for svc_app in (identity_app, catalog_app, orders_app, admin_app, notifications_app, kitchen_app):
         svc_app.dependency_overrides[get_db] = _override_get_db
 
     return {
@@ -112,6 +113,7 @@ def apps(test_engine):
         "orders": TestClient(orders_app),
         "admin": TestClient(admin_app),
         "notifications": TestClient(notifications_app),
+        "kitchen": TestClient(kitchen_app),
     }
 
 
@@ -143,6 +145,14 @@ def notification_module(apps):
     import importlib
 
     return lambda dotted: importlib.import_module(f"ryva_test_notification_worker_app.{dotted}")
+
+
+@pytest.fixture()
+def kitchen_module(apps):
+    """Importa un submódulo del servicio kitchen cargado como paquete aislado."""
+    import importlib
+
+    return lambda dotted: importlib.import_module(f"ryva_test_kitchen_app.{dotted}")
 
 
 @pytest.fixture()

@@ -1,4 +1,4 @@
-"""Transiciones de pedidos web pendientes: declarar transferencia, aceptar y rechazar."""
+"""Transiciones de pedidos: declarar transferencia, aceptar, rechazar y avanzar en cocina."""
 
 import uuid
 
@@ -58,6 +58,32 @@ def accept_order(db: Session, order_id: uuid.UUID, *, actor_user_id: uuid.UUID |
     try:
         ensure_transfer_p0_guard(order.payments)
         _record_transition(db, order, "ACCEPTED", actor_user_id)
+    except Exception:
+        db.rollback()
+        raise
+    db.commit()
+
+    loaded = _reload(db, order_id)
+    safe_publish_kitchen_order(loaded)
+    return loaded
+
+
+KITCHEN_TARGETS = frozenset({"PREPARING", "READY", "DELIVERED"})
+
+
+def advance_order(db: Session, order_id: uuid.UUID, target: str, *, actor_user_id: uuid.UUID | None) -> Order:
+    """
+    Avance de cocina ACCEPTED -> PREPARING -> READY -> DELIVERED.
+    Valida la máquina de estados y, además, la Regla P0: un TRANSFER sin confirmar
+    nunca se cocina aunque el pedido haya quedado ACCEPTED por un dato inconsistente.
+    """
+    if target not in KITCHEN_TARGETS:
+        raise InvalidCommandError(f"Estado de cocina desconocido: {target}")
+    order = get_order_for_update(db, order_id)
+    try:
+        validate_order_transition(order.estado, target)
+        ensure_transfer_p0_guard(order.payments)
+        _record_transition(db, order, target, actor_user_id)
     except Exception:
         db.rollback()
         raise
