@@ -1,0 +1,4 @@
+# Contexto raíz: solo lo usa el runner de pruebas (tests/Dockerfile).
+# Se excluye todo salvo los requirements; el código se monta en tiempo de ejecución.
+*
+!services/requirements.base.txt

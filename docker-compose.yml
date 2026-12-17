@@ -201,6 +201,27 @@ services:
       retries: 10
       start_period: 5s
 
+  # Runner de pytest: solo se levanta con `docker compose --profile test run --rm tests`.
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+    env_file:
+      - .env
+    environment:
+      RYVA_TEST_DATABASE: ryva_burgers_test
+      ENABLE_OUTBOX_POLLER: "false"
+    volumes:
+      - ./:/repo:ro
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ryva_internal
+
 networks:
   ryva_internal:
     driver: bridge
