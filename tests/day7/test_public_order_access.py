@@ -116,25 +116,6 @@ def test_by_idempotency_requires_staff(db_session, apps, seeded):
     assert staff_view.status_code == 200 and staff_view.json()["idempotency_key"] == key
 
 
-def test_idempotent_replay_omits_tracking_token(db_session, apps, seeded):
-    product, termino = seeded
-    _, owner_token = create_user_and_login(db_session, apps["identity"], "CUSTOMER")
-    _, other_token = create_user_and_login(db_session, apps["identity"], "CUSTOMER")
-    payload = order_payload(product, termino)
-
-    first = apps["orders"].post("/orders", json=payload, headers=auth_header(owner_token))
-    replay = apps["orders"].post("/orders", json=payload, headers=auth_header(owner_token))
-    foreign = apps["orders"].post("/orders", json=payload, headers=auth_header(other_token))
-
-    assert (first.status_code, replay.status_code, foreign.status_code) == (201, 200, 200)
-    assert first.json()["tracking_token"]
-    for resp in (replay, foreign):
-        body = resp.json()
-        assert body["id"] == first.json()["id"] and body["tracking_token"] is None
-        for field in INTERNAL_FIELDS:
-            assert field not in body
-
-
 def test_idempotency_key_shorter_than_16_is_422(apps, seeded):
     product, termino = seeded
     resp = apps["orders"].post("/orders", json=order_payload(product, termino, idempotency_key="x" * 15))

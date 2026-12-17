@@ -93,6 +93,18 @@ def _persist(
     return order
 
 
+def _reissue_tracking_token(db: Session, order: Order) -> str:
+    """Rota el token de seguimiento de un pedido existente; el token en claro solo vuelve al llamador."""
+    tracking_token = secrets.token_urlsafe(24)
+    order.tracking_token_hash = hash_tracking_token(tracking_token)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return tracking_token
+
+
 def create_order(
     db: Session,
     payload: OrderCreateIn,
@@ -101,12 +113,14 @@ def create_order(
     direct_pos: bool = False,
 ) -> tuple[Order, bool, str | None]:
     """
-    Devuelve `(pedido, creado_ahora, token_de_seguimiento)`. Reintentos con la misma
-    `idempotency_key` no duplican y no vuelven a entregar el token (None). Solo se guarda su hash.
+    Devuelve `(pedido, creado_ahora, token_de_seguimiento)`. Un reintento con la misma
+    `idempotency_key` no duplica el pedido, ni el outbox, ni la comanda: solo reemite el token
+    (el anterior deja de valer), para que un cliente que perdió el 201 recupere el acceso.
+    Solo se guarda el hash del token.
     """
     existing = load_order_by_idempotency(db, payload.idempotency_key)
     if existing:
-        return existing, False, None
+        return existing, False, _reissue_tracking_token(db, existing)
 
     products = load_products_for_order(db, (item.product_id for item in payload.items))
     priced = price_items(payload.items, products)
@@ -129,7 +143,7 @@ def create_order(
         db.rollback()
         raced = load_order_by_idempotency(db, payload.idempotency_key)
         if raced:
-            return raced, False, None
+            return raced, False, _reissue_tracking_token(db, raced)
         raise
 
     loaded = load_order_full(db, order.id)
