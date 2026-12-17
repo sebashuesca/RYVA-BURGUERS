@@ -3,30 +3,13 @@
 import type { ReactElement } from "react";
 import { render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider";
 import { RequireRole } from "../auth/RequireRole";
 import { SESSION_KEY, type Session } from "../auth/sessionStore";
 import { LoginPage } from "../pages/LoginPage";
 import { PasswordChangePage } from "../pages/PasswordChangePage";
 
-export function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
-}
-
-/** Sustituye `fetch` por una cola de respuestas; cada llamada consume la siguiente. */
-export function queueFetch(...responses: Response[]) {
-  const mock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
-    const next = responses.shift();
-    if (!next) throw new Error("fetch inesperado");
-    return next;
-  });
-  vi.stubGlobal("fetch", mock);
-  return mock;
-}
+export { jsonResponse, queueFetch } from "./fetchStubs";
 
 export function seedSession(partial: Partial<Session> = {}): Session {
   const session: Session = { token: "tok-1", role: "ADMIN", nombre: "Ana", mustChangePassword: false, ...partial };
