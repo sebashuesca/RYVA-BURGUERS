@@ -1,22 +1,46 @@
-# RYVA BURGERS · Backend de microservicios
+# RYVA BURGERS · Microservicios + SPA
 
-Backend dockerizado: gateway nginx, 6 microservicios FastAPI, MariaDB 11.4 y Redis 7 en una red Docker interna. Solo nginx publica un puerto (`127.0.0.1:${NGINX_PORT:-8080}`).
+Stack dockerizado: gateway nginx, 6 microservicios FastAPI, un SPA React (servicio `web`), MariaDB 11.4 y Redis 7 en una red Docker interna. Solo nginx publica un puerto (`127.0.0.1:${NGINX_PORT:-8080}`) y sirve el SPA y la API en el **mismo origen**.
 
-Estado: Día 7 del sprint 01 (backend completo con capas, rotación obligatoria, sesiones revocables, acceso público a pedidos por token y límite de login). Aún no hay frontend ni despliegue en GCP (Día 8).
+Estado: Día 8 del sprint 01. Backend listo para Cloud Run (IP real tras el balanceador, `$PORT`, migraciones verificadas en MySQL 8, stream del KDS revalidado), frontend completo (cliente público, login de personal, POS, KDS y bandeja ADMIN) y kit de despliegue en `deploy/gcp/` (sin ejecutar).
 
 ## Servicios
 
 | Servicio | Prefijo vía nginx | Responsabilidad |
 |---|---|---|
+| `web` | `/` | SPA (build de Vite servido por nginx; fallback a `index.html`) |
 | `identity` | `/api/identity` | `POST /login`, `GET /me`, `POST /password/change` |
 | `catalog` | `/api/catalog` | Menú público: `/menu`, `/categories`, `/products` |
-| `orders` | `/api/orders` | Pedidos web (`/orders`), POS (`/pos`), declaración de transferencia |
+| `orders` | `/api/orders` | Pedidos web (`/orders`), POS (`/pos`), declaración de transferencia, `accept` |
 | `kitchen` | `/api/kitchen` | KDS: `/tickets`, transiciones `start`/`ready`/`deliver`, SSE `/stream` |
 | `notification-worker` | `/api/notifications` | Outbox → Telegram y webhook `/webhook/telegram` |
 | `admin-api` | `/api/admin` | Usuarios, catálogo, pagos (`confirm`/`reject`), reportes |
 | `mariadb`, `redis` | — | Solo en la red interna |
 
-Cada servicio expone `/health` (vía nginx: `/api/<servicio>/health`).
+Cada servicio de API expone `/health` (vía nginx: `/api/<servicio>/health`). El gateway añade `Content-Security-Policy: default-src 'self'; connect-src 'self'; frame-ancestors 'none'` a todas las respuestas y sirve `/api/kitchen/stream` sin buffer y con `proxy_read_timeout 3600s`.
+
+## Frontend (`frontend/`)
+
+Vite 6 + React 18 + TypeScript estricto. Capas: `src/api/` (único lugar con `fetch`), modelos puros (`*Model.ts`, `sseParser.ts`), hooks/contextos y `src/pages/`. Ningún `.ts`/`.tsx` supera 300 líneas y `EventSource` está prohibido (guardas en `src/__tests__/architecture.test.ts`).
+
+| Ruta | Quién | Qué hace |
+|---|---|---|
+| `/` | público | Menú por categorías (`orden`), modificadores con mínimo/máximo, carrito con total orientativo |
+| `/checkout` | público | Pedido web idempotente (`crypto.randomUUID()`); si se pierde la respuesta reintenta con la misma clave (1 s, 2 s, 4 s) y, tras recargar, ofrece «Reintentar envío» |
+| `/pedido/:id` | público | Seguimiento con `X-Order-Token` cada 10 s hasta `DELIVERED`/`REJECTED`/`CANCELLED`; «Ya transferí» para `TRANSFER`; `404` = enlace caducado |
+| `/staff/login` | personal | Login con mensaje genérico y cuenta atrás ante `429` (`Retry-After`) |
+| `/staff/password` | personal | Rotación obligatoria (12–128, el servidor decide) |
+| `/staff/cocina` | KITCHEN, ADMIN, CASHIER | KDS en vivo (`fetch` + `ReadableStream` con Bearer); reconecta con backoff 1→30 s y re-sincroniza con `GET /tickets`; `start`/`ready` solo KITCHEN y ADMIN |
+| `/staff/pos` | CASHIER, ADMIN | Venta en local: `CASH`/`LOCAL_CARD` → cocina; `TRANSFER` → espera al ADMIN |
+| `/staff/admin` | ADMIN | Bandeja: confirmar/rechazar transferencias, aceptar pedidos web `CASH`/`LOCAL_CARD` |
+
+La sesión de personal vive en `sessionStorage` (`ryva.session`), los tokens de seguimiento en `localStorage` (`ryva.orders`) y nada sensible va en la URL. Cualquier `401` (o el evento `revoked` del stream) cierra la sesión; un `403 password_change_required` lleva a `/staff/password`.
+
+Desarrollo con recarga en caliente (Node 22+; proxy de `/api` al gateway en `127.0.0.1:8080`):
+
+```powershell
+cd frontend; npm ci; npm run dev
+```
 
 ## Arranque
 
@@ -26,6 +50,7 @@ Cada servicio expone `/health` (vía nginx: `/api/<servicio>/health`).
    docker compose up -d --build
    docker compose exec admin-api alembic upgrade head
    ```
+   Si cambia `gateway/nginx.conf`, recrea el gateway: `docker compose up -d --force-recreate nginx`.
 3. Primer administrador (funciona también en producción; se niega si ya existe un ADMIN activo). La contraseña de un solo uso se imprime **una sola vez** por stdout:
    ```powershell
    docker compose exec admin-api python -m backend.scripts.bootstrap_admin --email <correo> --nombre "<nombre>"
@@ -35,14 +60,19 @@ Cada servicio expone `/health` (vía nginx: `/api/<servicio>/health`).
    docker compose exec admin-api python -m backend.scripts.seed_demo --dev-users
    ```
    `--reset-dev-passwords` regenera las contraseñas de las cuentas dev y revoca sus sesiones.
+5. Abre `http://127.0.0.1:8080/` (cliente) o `http://127.0.0.1:8080/staff/login` (personal).
 
 ## Pruebas
 
 ```powershell
 docker compose --profile test run --rm tests pytest -q -p no:cacheprovider tests
+docker compose --profile test run --rm --build frontend-tests
+.\scripts\check_mysql8_migrations.ps1
 ```
 
-El runner usa la base `ryva_burgers_test` y la base lógica de Redis `1`, así que no toca los datos de desarrollo. Las guardas de `tests/architecture/` fallan si se rompe la separación por capas (sin SQL ni reglas de negocio en routers, `main.py` ≤ 40 líneas, ningún `.py` > 300 líneas, ni siquiera en `tests/`).
+- Backend: el runner usa la base `ryva_burgers_test` y la base lógica de Redis `1`, así que no toca los datos de desarrollo. Las guardas de `tests/architecture/` fallan si se rompe la separación por capas (sin SQL ni reglas de negocio en routers, `main.py` ≤ 40 líneas, ningún `.py` > 300 líneas, ni siquiera en `tests/`) o si un Dockerfile no respeta `$PORT`.
+- Frontend (perfil `test`): `tsc --noEmit` + Vitest sin red (`network_mode: none`).
+- MySQL 8 (perfil `mysqlcheck`): levanta un MySQL 8 efímero y corre `upgrade → downgrade → upgrade → alembic check` con la imagen `admin-api` (paridad con Cloud SQL).
 
 ## Reglas de negocio y seguridad
 
@@ -50,19 +80,27 @@ El runner usa la base `ryva_burgers_test` y la base lógica de Redis `1`, así q
 
 **Contraseñas.** Política única (identity y alta de personal en admin-api): de 12 a 128 caracteres, distinta de la actual y sin la parte local del correo. Toda cuenta nueva nace con `must_change_password=true`: hasta rotarla, cualquier servicio responde `403 password_change_required` (salvo `GET /me` y `POST /password/change`). Solo el propio usuario puede completar la rotación; admin-api no puede apagarla.
 
-**Sesiones revocables.** El JWT lleva el claim `ver`, que debe coincidir con `USERS.token_version`. La versión sube al cambiar la contraseña, al resetear contraseñas dev y cuando un admin cambia `activo`, el rol o `must_change_password`; los tokens anteriores responden 401 en todos los servicios.
+**Sesiones revocables.** El JWT lleva el claim `ver`, que debe coincidir con `USERS.token_version`. La versión sube al cambiar la contraseña, al resetear contraseñas dev y cuando un admin cambia `activo`, el rol o `must_change_password`; los tokens anteriores responden 401 en todos los servicios. El stream del KDS revalida la sesión cada `KDS_STREAM_REVALIDATE_SECONDS` (60 por defecto): si ya no vale, emite `event: revoked` y cierra.
 
-**Pedidos públicos (`X-Order-Token`).** `POST /orders` devuelve un `tracking_token` (en la BD solo se guarda su hash SHA-256). Para leer el pedido (`GET /orders/{id}`) o declarar la transferencia hay que enviar ese token en la cabecera `X-Order-Token`, ser el dueño autenticado o ser personal. En cualquier otro caso responde `404`, igual que un pedido inexistente. La vista pública omite `user_id`, `idempotency_key`, `confirmado_por` y el historial.
+**Pedidos públicos (`X-Order-Token`).** `POST /orders` devuelve un `tracking_token` (en la BD solo se guarda su hash SHA-256). Para leer el pedido (`GET /orders/{id}`) o declarar la transferencia hay que enviar ese token en la cabecera `X-Order-Token`, ser el dueño autenticado o ser personal. En cualquier otro caso responde `404`, igual que un pedido inexistente (también si el token supera 128 caracteres). La vista pública omite `user_id`, `idempotency_key`, `confirmado_por` y el historial.
 - `idempotency_key` exige al menos 16 caracteres.
 - Un reintento con la misma clave no duplica nada (pedido, outbox ni comanda) y **reemite** el token: el anterior deja de valer.
 - `GET /orders/by-idempotency/{key}` es solo para ADMIN y CASHIER.
 
-**Límite de login.** Login y cambio de contraseña reservan cada intento de forma atómica en Redis (`SET NX EX` + `INCR`), con clave `sha256(correo|ip)`: el correo nunca se guarda en claro. Tras 5 intentos sin éxito en 15 minutos responde `429 too_many_attempts` con `Retry-After: 900`. Un login correcto reinicia el contador; en el cambio de contraseña, acertar la actual lo reinicia (los fallos de política no bloquean la rotación). Si Redis falla, el login sigue funcionando y queda un warning en el log. La IP sale de `X-Real-IP` solo si la conexión viene de una red en `TRUSTED_PROXY_CIDRS` (docker-compose la fija para nginx).
+**Límite de login.** Login y cambio de contraseña reservan cada intento de forma atómica en Redis (`SET NX EX` + `INCR`), con clave `sha256(correo|ip)`: el correo nunca se guarda en claro. Tras 5 intentos sin éxito en 15 minutos responde `429 too_many_attempts` con `Retry-After` igual al TTL restante (900 si Redis no lo sabe). Un login correcto reinicia el contador; en el cambio de contraseña, acertar la actual lo reinicia (los fallos de política no bloquean la rotación). Si Redis falla, el login sigue funcionando y queda un warning en el log.
+
+**IP del cliente.** Solo se cree una cabecera si la conexión viene de una red en `TRUSTED_PROXY_CIDRS`. En local se lee `X-Real-IP` (la fija nginx). Detrás del balanceador de Google se usa `CLIENT_IP_HEADER=x-forwarded-for` con `TRUSTED_PROXY_HOPS=2`: se toma la entrada que añadió Google (contando desde la derecha), así que una primera entrada falsificada por el cliente se ignora.
 
 **Telegram.** Un bloqueo de negocio en el webhook responde `200 {"ok": false}`; `401/403/503` quedan solo para fallos del secret.
 
 ## Configuración
 
-Todas las variables están documentadas en `.env.example`. Dos opcionales del Día 7:
+Todas las variables están documentadas en `.env.example`. Opcionales:
 - `REDIS_DB` (por defecto `0`; el runner de pruebas usa `1`).
 - `TRUSTED_PROXY_CIDRS` (CIDRs separados por comas; vacío = no confiar en ningún proxy).
+- `CLIENT_IP_HEADER` (`x-real-ip` por defecto, o `x-forwarded-for`) y `TRUSTED_PROXY_HOPS` (entero ≥ 1, por defecto 1).
+- `KDS_STREAM_REVALIDATE_SECONDS` (por defecto 60).
+
+## Despliegue en GCP
+
+`deploy/gcp/README.md` es el runbook: Cloud Run con ingreso `internal-and-cloud-load-balancing` tras un balanceador HTTPS externo (NEG serverless por servicio y `urlmap.yaml`), Cloud SQL MySQL 8 y Memorystore por Direct VPC egress, secretos en Secret Manager y Cloud Run Jobs con la imagen `admin-api` para `alembic upgrade head` (antes de cada despliegue) y el primer ADMIN. `deploy/gcp/deploy.ps1` solo imprime los comandos salvo que se pase `-Execute`.
