@@ -14,16 +14,12 @@ from _common.models import (
     ModifierGroup,
     Order,
     OrderItem,
-    OrderStatusHistory,
     Payment,
     Product,
     ProductModifierGroup,
     Role,
     User,
-    utcnow,
 )
-from _common.domain.order_states import validate_order_transition
-from _common.messaging.kitchen_publisher import safe_publish_kitchen_order
 from _common.schemas import (
     CategoryCreateIn,
     CategoryOut,
@@ -48,6 +44,8 @@ from _common.schemas import (
     UserOut,
     UserUpdateIn,
 )
+from _common.use_cases.payment_decisions import confirm_payment as confirm_payment_uc
+from _common.use_cases.payment_decisions import reject_payment as reject_payment_uc
 
 app = create_service_app(
     service_name="admin-api",
@@ -416,49 +414,9 @@ def confirm_payment(
     db: Session = Depends(get_db),
     admin_user: User = Depends(require_roles("ADMIN")),
 ) -> PaymentOut:
-    payment = db.scalar(
-        select(Payment).where(Payment.id == payment_id).with_for_update()
-    )
-    if not payment:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pago no encontrado")
-    if payment.estado not in ("PENDING", "DECLARED"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"El pago en estado '{payment.estado}' no puede confirmarse",
-        )
-
-    order = db.scalar(
-        select(Order).options(selectinload(Order.items)).where(Order.id == payment.order_id).with_for_update()
-    )
-    if not order:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pedido no encontrado")
-
+    """Confirmación bancaria explícita: único camino que habilita un TRANSFER (Regla P0)."""
     target_status = payload.target_order_status if payload and payload.target_order_status else "ACCEPTED"
-    if order.estado == "PENDING":
-        validate_order_transition(order.estado, target_status)
-
-    now = utcnow()
-    payment.estado = "CONFIRMED"
-    payment.confirmado_por = admin_user.id
-    payment.confirmado_en = now
-
-    if order.estado in ("PENDING", "ACCEPTED") and order.estado != target_status:
-        prev_status = order.estado
-        order.estado = target_status
-        db.add(
-            OrderStatusHistory(
-                order_id=order.id,
-                estado_anterior=prev_status,
-                estado_nuevo=target_status,
-                actor_id=admin_user.id,
-                fecha=now,
-            )
-        )
-
-    db.commit()
-    db.refresh(payment)
-    if order.estado == "ACCEPTED":
-        safe_publish_kitchen_order(order)
+    payment = confirm_payment_uc(db, payment_id, admin_user_id=admin_user.id, target_status=target_status)
     return PaymentOut.model_validate(payment)
 
 
@@ -468,46 +426,7 @@ def reject_payment(
     db: Session = Depends(get_db),
     admin_user: User = Depends(require_roles("ADMIN")),
 ) -> PaymentOut:
-    payment = db.scalar(
-        select(Payment).where(Payment.id == payment_id).with_for_update()
-    )
-    if not payment:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pago no encontrado")
-    if payment.estado not in ("PENDING", "DECLARED"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"El pago en estado '{payment.estado}' no puede rechazarse",
-        )
-
-    order = db.scalar(
-        select(Order).where(Order.id == payment.order_id).with_for_update()
-    )
-    if not order:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pedido no encontrado")
-
-    now = utcnow()
-    payment.estado = "REJECTED"
-    payment.confirmado_por = admin_user.id
-    payment.confirmado_en = now
-
-    if order.estado in ("PENDING", "ACCEPTED"):
-        validate_order_transition(order.estado, "REJECTED")
-        prev_status = order.estado
-        order.estado = "REJECTED"
-        db.add(
-            OrderStatusHistory(
-                order_id=order.id,
-                estado_anterior=prev_status,
-                estado_nuevo="REJECTED",
-                actor_id=admin_user.id,
-                fecha=now,
-            )
-        )
-
-    db.commit()
-    db.refresh(payment)
-    return PaymentOut.model_validate(payment)
-
+    return PaymentOut.model_validate(reject_payment_uc(db, payment_id, admin_user_id=admin_user.id))
 
 # ---------------------------------------------------------------------------
 # 4. Reportes Operativos
