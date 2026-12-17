@@ -26,22 +26,6 @@ class RoleOut(BaseModel):
     nombre: str
 
 
-class UserCreateIn(BaseModel):
-    role_id: uuid.UUID
-    nombre: str = Field(min_length=2, max_length=120)
-    correo: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-    activo: bool = True
-    must_change_password: bool = True
-
-
-class UserUpdateIn(BaseModel):
-    role_id: uuid.UUID | None = None
-    nombre: str | None = Field(default=None, min_length=2, max_length=120)
-    activo: bool | None = None
-    must_change_password: bool | None = None
-
-
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -54,18 +38,6 @@ class UserOut(BaseModel):
     must_change_password: bool
 
 
-class CategoryCreateIn(BaseModel):
-    nombre: str = Field(min_length=1, max_length=100)
-    orden: int = 0
-    activo: bool = True
-
-
-class CategoryUpdateIn(BaseModel):
-    nombre: str | None = Field(default=None, min_length=1, max_length=100)
-    orden: int | None = None
-    activo: bool | None = None
-
-
 class CategoryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -73,76 +45,6 @@ class CategoryOut(BaseModel):
     nombre: str
     orden: int
     activo: bool
-
-
-class ProductCreateIn(BaseModel):
-    category_id: uuid.UUID
-    nombre: str = Field(min_length=1, max_length=150)
-    precio: Decimal = Field(ge=Decimal("0.00"), decimal_places=2)
-    disponible: bool = True
-
-
-class ProductUpdateIn(BaseModel):
-    category_id: uuid.UUID | None = None
-    nombre: str | None = Field(default=None, min_length=1, max_length=150)
-    precio: Decimal | None = Field(default=None, ge=Decimal("0.00"), decimal_places=2)
-    disponible: bool | None = None
-
-
-class ProductOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    category_id: uuid.UUID
-    nombre: str
-    precio: Decimal
-    disponible: bool
-
-
-class ModifierGroupCreateIn(BaseModel):
-    nombre: str = Field(min_length=1, max_length=100)
-    minimo: int = Field(default=0, ge=0)
-    maximo: int = Field(default=1, ge=0)
-
-
-class ModifierGroupUpdateIn(BaseModel):
-    nombre: str | None = Field(default=None, min_length=1, max_length=100)
-    minimo: int | None = Field(default=None, ge=0)
-    maximo: int | None = Field(default=None, ge=0)
-
-
-class ModifierGroupOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    nombre: str
-    minimo: int
-    maximo: int
-
-
-class ModifierCreateIn(BaseModel):
-    group_id: uuid.UUID
-    nombre: str = Field(min_length=1, max_length=120)
-    precio_extra: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), decimal_places=2)
-
-
-class ModifierUpdateIn(BaseModel):
-    group_id: uuid.UUID | None = None
-    nombre: str | None = Field(default=None, min_length=1, max_length=120)
-    precio_extra: Decimal | None = Field(default=None, ge=Decimal("0.00"), decimal_places=2)
-
-
-class ModifierOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    group_id: uuid.UUID
-    nombre: str
-    precio_extra: Decimal
-
-
-class ProductModifierGroupsAttachIn(BaseModel):
-    group_ids: list[uuid.UUID]
 
 
 class CatalogModifierOut(BaseModel):
@@ -263,20 +165,3 @@ class OrderOut(BaseModel):
     items: list[OrderItemOut] = Field(default_factory=list)
     payments: list[PaymentOut] = Field(default_factory=list)
     status_history: list[OrderStatusHistoryOut] = Field(default_factory=list)
-
-
-class PaymentDecisionIn(BaseModel):
-    target_order_status: Literal["ACCEPTED", "PREPARING"] | None = None
-
-
-class ReportPaymentMethodSummary(BaseModel):
-    metodo: str
-    total_confirmado: Decimal
-    cantidad: int
-
-
-class ReportSummaryOut(BaseModel):
-    pedidos_por_estado: dict[str, int]
-    pedidos_por_origen: dict[str, int]
-    totales_confirmados_por_metodo: list[ReportPaymentMethodSummary]
-    total_confirmado_general: Decimal

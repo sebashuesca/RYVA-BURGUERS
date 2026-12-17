@@ -15,6 +15,7 @@ SQL_HINT = re.compile(r"\bselect\(|db\.(add|commit|scalar|scalars|execute)\(")
     [
         ("orders", ["public_orders.py", "staff_orders.py"]),
         ("notification-worker", ["telegram_webhook.py"]),
+        ("admin-api", ["catalog.py", "modifiers.py", "users.py", "orders_payments.py", "reports.py"]),
     ],
 )
 def test_main_only_wires_routers(service, routers):

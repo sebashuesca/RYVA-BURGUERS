@@ -31,3 +31,9 @@ class PaymentStateConflict(DomainError):
 
 class InvalidCommandError(DomainError):
     code = "invalid_command"
+
+
+class ConflictError(DomainError):
+    """Conflicto de unicidad o integridad referencial (duplicados, entidades en uso)."""
+
+    code = "conflict"

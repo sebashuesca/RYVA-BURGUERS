@@ -1,0 +1,46 @@
+"""Casos de uso de gestión de usuarios."""
+
+import uuid
+
+from sqlalchemy.orm import Session
+
+from _common.auth import hash_password
+from _common.domain.errors import NotFoundError
+from _common.models import Role, User
+
+from ..repositories import user_repository as repo
+from ..repositories.base import get_or_raise
+from ..schemas.users import UserCreateIn, UserUpdateIn
+from .common import apply_updates, commit_or_conflict
+
+
+def create_user(db: Session, payload: UserCreateIn) -> User:
+    role = get_or_raise(db, Role, payload.role_id, "Rol")
+    user = User(
+        role_id=role.id,
+        nombre=payload.nombre.strip(),
+        correo=str(payload.correo).strip().lower(),
+        password_hash=hash_password(payload.password),
+        activo=payload.activo,
+        must_change_password=payload.must_change_password,
+    )
+    db.add(user)
+    commit_or_conflict(db, "Correo ya registrado")
+    db.refresh(user)
+    user.role = role
+    return user
+
+
+def update_user(db: Session, user_id: uuid.UUID, payload: UserUpdateIn) -> User:
+    user = repo.get_user_with_role(db, user_id)
+    if user is None:
+        raise NotFoundError("Usuario no encontrado")
+    updates = payload.model_dump(exclude_unset=True)
+    if "role_id" in updates:
+        get_or_raise(db, Role, updates["role_id"], "Rol")
+    apply_updates(user, updates)
+    db.commit()
+    db.expire(user, ["role"])
+    reloaded = repo.get_user_with_role(db, user_id)
+    assert reloaded is not None
+    return reloaded
