@@ -14,9 +14,8 @@ class UserCreateIn(BaseModel):
     role_id: uuid.UUID
     nombre: str = Field(min_length=2, max_length=120)
     correo: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=12, max_length=128)
     activo: bool = True
-    must_change_password: bool = True
 
 
 class UserUpdateIn(BaseModel):
