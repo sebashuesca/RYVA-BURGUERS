@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import threading
+import time
 import uuid
 
 import pytest
@@ -194,9 +195,38 @@ def test_authorizer_false_when_user_blocked(db_session, new_session, apps, seede
     assert _authorized(authorizer_mod, token) is False
 
 
-def test_http_stream_closes_with_revoked_event_when_user_deactivated(db_session, new_session, apps, seeded, monkeypatch):
+STREAM_DEADLINE_SECONDS = 5.0
+DEADLINE_MARKER = ": plazo-de-prueba-vencido\n\n"
+
+
+def _bounded_sse_events(real_sse_events, deadline_seconds: float):
+    """
+    El TestClient de Starlette bufferiza la respuesta completa: un stream infinito colgaría la prueba.
+    Este envoltorio (heartbeat corto = control cada 0.2 s) corta el stream al vencer el plazo.
+    """
+
+    async def _events(*args, **kwargs):
+        deadline = time.monotonic() + deadline_seconds
+        inner = real_sse_events(*args, heartbeat_seconds=0.2, **kwargs)
+        try:
+            async for frame in inner:
+                yield frame
+                if time.monotonic() > deadline:
+                    yield DEADLINE_MARKER
+                    return
+        finally:
+            await inner.aclose()
+
+    return _events
+
+
+def test_http_stream_closes_with_revoked_event_when_user_deactivated(
+    db_session, new_session, apps, seeded, monkeypatch, kitchen_module, broadcaster_mod
+):
     user, token = create_user_and_login(db_session, apps["identity"], "KITCHEN")
     monkeypatch.setenv("KDS_STREAM_REVALIDATE_SECONDS", "0.1")
+    bounded = _bounded_sse_events(broadcaster_mod.sse_events, STREAM_DEADLINE_SECONDS)
+    monkeypatch.setattr(kitchen_module("routers.stream"), "sse_events", bounded)
 
     def _deactivate():
         with new_session() as session:
@@ -209,8 +239,9 @@ def test_http_stream_closes_with_revoked_event_when_user_deactivated(db_session,
         with client.stream("GET", "/stream", headers=auth_header(token)) as resp:
             assert resp.status_code == 200
             body = "".join(resp.iter_text())
-    timer.join()
+    timer.join(STREAM_DEADLINE_SECONDS)
 
+    assert DEADLINE_MARKER not in body, f"el stream no se cerró en {STREAM_DEADLINE_SECONDS}s tras desactivar al usuario"
     assert body.startswith(": conectado\n\n")
     assert body.endswith(REVOKED)
 
