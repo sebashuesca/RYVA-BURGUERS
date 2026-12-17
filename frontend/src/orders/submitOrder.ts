@@ -6,11 +6,12 @@
 
 import { ApiError } from "../api/errors";
 import { createOrder, type PaymentMethod } from "../api/orders";
+import { retryTransient } from "../api/retry";
 import type { OrderItemCreateIn } from "../cart/cartModel";
 import { trackingStore } from "./trackingStore";
 
 export const PENDING_ORDER_KEY = "ryva.pendingOrder";
-export const RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
+export { RETRY_DELAYS_MS } from "../api/retry";
 
 export type PendingOrder = { key: string; items: OrderItemCreateIn[]; paymentMethod: PaymentMethod };
 
@@ -36,34 +37,24 @@ export function clearPendingOrder(): void {
   sessionStorage.removeItem(PENDING_ORDER_KEY);
 }
 
-function isRetryable(err: unknown): boolean {
-  return err instanceof ApiError && (err.code === "network" || err.status >= 500);
-}
-
-const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 async function send(pending: PendingOrder, deps: SubmitDeps): Promise<SubmittedOrder> {
   const create = deps.create ?? createOrder;
-  const sleep = deps.sleep ?? realSleep;
   sessionStorage.setItem(PENDING_ORDER_KEY, JSON.stringify(pending));
 
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const order = await create({
+  const order = await retryTransient(
+    () =>
+      create({
         origen: "WEB",
         payment_method: pending.paymentMethod,
         idempotency_key: pending.key,
         items: pending.items,
-      });
-      if (!order.tracking_token) throw new ApiError(500, "unknown", "El servidor no devolvió el token de seguimiento");
-      trackingStore.save(order.id, order.tracking_token);
-      clearPendingOrder();
-      return { orderId: order.id, trackingToken: order.tracking_token };
-    } catch (err) {
-      if (!isRetryable(err) || attempt >= RETRY_DELAYS_MS.length) throw err;
-      await sleep(RETRY_DELAYS_MS[attempt]);
-    }
-  }
+      }),
+    deps.sleep,
+  );
+  if (!order.tracking_token) throw new ApiError(500, "unknown", "El servidor no devolvió el token de seguimiento");
+  trackingStore.save(order.id, order.tracking_token);
+  clearPendingOrder();
+  return { orderId: order.id, trackingToken: order.tracking_token };
 }
 
 /** Envía el carrito. Si hay una clave pendiente para el mismo carrito y método, la reutiliza. */
