@@ -1,5 +1,6 @@
 """Reglas de arquitectura como funciones puras: devuelven la lista de violaciones encontradas."""
 
+import ast
 from pathlib import Path
 import re
 
@@ -66,6 +67,27 @@ def check_routers_skip_repositories(app_dir: Path) -> list[str]:
         for router in sorted((app_dir / "routers").glob("*.py"))
         if REPOSITORY_IMPORT.search(router.read_text(encoding="utf-8"))
     ]
+
+
+def _raises_http_exception(node: ast.AST) -> bool:
+    for child in ast.walk(node):
+        if isinstance(child, ast.Raise) and child.exc is not None:
+            target = child.exc.func if isinstance(child.exc, ast.Call) else child.exc
+            name = target.attr if isinstance(target, ast.Attribute) else getattr(target, "id", None)
+            if name == "HTTPException":
+                return True
+    return False
+
+
+def check_routers_have_no_private_http_raises(app_dir: Path) -> list[str]:
+    """Las reglas de negocio no viven en helpers privados del router: van a dominio/servicios como DomainError."""
+    problems = []
+    for router in sorted((app_dir / "routers").glob("*.py")):
+        tree = ast.parse(router.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("_") and _raises_http_exception(node):
+                problems.append(f"routers/{router.name}:{node.name} lanza HTTPException (regla de negocio en el router)")
+    return problems
 
 
 def _rel(path: Path, root: Path) -> str:

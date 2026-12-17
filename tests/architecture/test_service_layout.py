@@ -16,6 +16,7 @@ from tests.support.architecture_rules import (
     check_forbidden_modules,
     check_layer_purity,
     check_main_only_wires,
+    check_routers_have_no_private_http_raises,
     check_routers_have_no_sql,
     check_routers_skip_repositories,
     check_services_are_http_free,
@@ -25,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVICES_DIR = REPO_ROOT / "services"
 COMMON_DIR = SERVICES_DIR / "_common"
 SCRIPTS_DIR = REPO_ROOT / "backend" / "scripts"
+TESTS_DIR = REPO_ROOT / "tests"
 LAYERED_SERVICES = ["identity", "catalog", "orders", "notification-worker", "admin-api", "kitchen"]
 
 
@@ -44,6 +46,7 @@ def test_service_is_layered(service):
     assert check_main_only_wires(app_dir) == []
     assert check_routers_have_no_sql(app_dir) == []
     assert check_routers_skip_repositories(app_dir) == []
+    assert check_routers_have_no_private_http_raises(app_dir) == []
     assert check_services_are_http_free(app_dir) == []
     assert check_app_repositories_are_http_free(app_dir) == []
 
@@ -56,7 +59,9 @@ def test_only_declared_http_adapters_in_common_import_fastapi():
     assert check_common_http_allowlist(COMMON_DIR) == []
 
 
-@pytest.mark.parametrize("root", [SERVICES_DIR, SCRIPTS_DIR], ids=["services", "backend-scripts"])
+@pytest.mark.parametrize(
+    "root", [SERVICES_DIR, SCRIPTS_DIR, TESTS_DIR], ids=["services", "backend-scripts", "tests"]
+)
 def test_no_python_module_exceeds_size_limit(root):
     assert check_file_sizes(root) == []
 
@@ -190,6 +195,24 @@ def test_router_guard_detects_direct_repository_imports(tmp_path):
     assert check_routers_skip_repositories(tmp_path) == [
         "routers/local.py importa repositorios directamente",
         "routers/shared.py importa repositorios directamente",
+    ]
+
+
+def test_router_guard_detects_private_helpers_raising_http(tmp_path):
+    _write(
+        tmp_path / "routers/ok.py",
+        "def _role_of(user):\n    return user.role\n\n"
+        "@router.get('/x')\ndef x():\n    raise HTTPException(404, 'no')\n",
+    )
+    _write(
+        tmp_path / "routers/rule.py",
+        "def _ensure_staff(user):\n    if not user:\n        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'x')\n",
+    )
+    _write(tmp_path / "routers/qualified.py", "def _check():\n    raise fastapi.HTTPException(403)\n")
+
+    assert check_routers_have_no_private_http_raises(tmp_path) == [
+        "routers/qualified.py:_check lanza HTTPException (regla de negocio en el router)",
+        "routers/rule.py:_ensure_staff lanza HTTPException (regla de negocio en el router)",
     ]
 
 
