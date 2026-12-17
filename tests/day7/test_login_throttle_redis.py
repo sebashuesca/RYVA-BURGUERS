@@ -62,7 +62,7 @@ def test_http_429_has_retry_after_and_code(db_session, via_proxy, seeded):
 
     assert blocked.status_code == 429
     assert blocked.json()["code"] == "too_many_attempts"
-    assert blocked.headers["Retry-After"] == "900"
+    assert 1 <= int(blocked.headers["Retry-After"]) <= 900
     client = get_redis_client()
     try:
         keys = list(client.scan_iter(match=ATTEMPT_PREFIX + "*"))

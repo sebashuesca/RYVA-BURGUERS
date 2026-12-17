@@ -21,6 +21,9 @@ class FakeAttemptStore:
         self.counts[key] = self.counts.get(key, 0) + 1
         return self.counts[key]
 
+    def ttl_seconds(self, key: str) -> int | None:
+        return WINDOW_SECONDS if key in self.counts else None
+
     def reset(self, key: str) -> None:
         self.counts.pop(key, None)
 

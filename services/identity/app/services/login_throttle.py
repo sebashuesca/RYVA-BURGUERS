@@ -16,6 +16,10 @@ class AttemptStore(Protocol):
         """Reserva atómicamente un intento y devuelve el total en la ventana, incluido este."""
         ...
 
+    def ttl_seconds(self, key: str) -> int | None:
+        """Segundos restantes de la ventana, o None si se desconocen."""
+        ...
+
     def reset(self, key: str) -> None: ...
 
 
@@ -48,7 +52,18 @@ class LoginThrottle:
             logger.warning("login throttle store unavailable: %s", type(exc).__name__)
             return
         if attempts > self.max_failures:
-            raise TooManyAttempts(TOO_MANY_ATTEMPTS, retry_after=self.window_seconds)
+            raise TooManyAttempts(TOO_MANY_ATTEMPTS, retry_after=self._retry_after(key))
+
+    def _retry_after(self, key: str) -> int:
+        """TTL real de la ventana (mínimo 1 s); si el store no lo sabe o falla, la ventana completa."""
+        try:
+            remaining = self._store.ttl_seconds(key)
+        except Exception as exc:  # noqa: BLE001 - fail-open deliberado
+            logger.warning("login throttle store unavailable: %s", type(exc).__name__)
+            return self.window_seconds
+        if remaining is None:
+            return self.window_seconds
+        return max(1, min(remaining, self.window_seconds))
 
     def on_success(self, key: str) -> None:
         try:

@@ -24,6 +24,14 @@ def wait_for_kitchen_order(pubsub: PubSub, order_id: str, timeout: float = 2.0) 
     return None
 
 
+def force_attempt_ttl(client: Any, seconds: int, prefix: str = "ryva:login:fail:") -> int:
+    """Fija el TTL de todos los contadores de intentos de login; devuelve cuántos tocó."""
+    keys = list(client.scan_iter(match=prefix + "*"))
+    for key in keys:
+        client.expire(key, seconds)
+    return len(keys)
+
+
 def count_kitchen_messages(pubsub: PubSub, order_id: str, window: float = 0.5) -> int:
     """Cuenta los mensajes de cocina de `order_id` recibidos durante `window` segundos."""
     deadline = time.monotonic() + window

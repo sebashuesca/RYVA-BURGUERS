@@ -33,7 +33,7 @@ def _role_of(user: User | None) -> str | None:
 
 
 def presented_order_token(x_order_token: str | None = Header(default=None, alias="X-Order-Token")) -> str | None:
-    return x_order_token
+    return order_access_service.normalize_presented_token(x_order_token)
 
 
 @router.post("/orders", response_model=OrderCreatedOut, status_code=status.HTTP_201_CREATED)

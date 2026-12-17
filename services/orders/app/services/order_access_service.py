@@ -16,6 +16,16 @@ from _common.use_cases import order_queries
 from _common.use_cases.order_transitions import declare_transfer_payment
 
 
+MAX_ORDER_TOKEN_LENGTH = 128
+
+
+def normalize_presented_token(raw: str | None) -> str | None:
+    """Un token más largo que el tope no puede ser válido: se trata como ausente (404, nunca 422)."""
+    if raw is None or len(raw) > MAX_ORDER_TOKEN_LENGTH:
+        return None
+    return raw
+
+
 def _role_of(viewer: User | None) -> str | None:
     if viewer is None or viewer.role is None:
         return None

@@ -21,5 +21,10 @@ class RedisAttemptStore:
         _, count = pipe.execute()
         return int(count)
 
+    def ttl_seconds(self, key: str) -> int | None:
+        """Segundos que faltan para que expire la ventana; None si la clave no existe o no expira."""
+        remaining = int(self._client.ttl(KEY_PREFIX + key))
+        return remaining if remaining > 0 else None
+
     def reset(self, key: str) -> None:
         self._client.delete(KEY_PREFIX + key)
