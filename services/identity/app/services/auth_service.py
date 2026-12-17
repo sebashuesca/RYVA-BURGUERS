@@ -27,13 +27,13 @@ def issue_token(user: User) -> TokenOut:
 def login(db: Session, correo: str, password: str, *, throttle: LoginThrottle, client_ip: str) -> TokenOut:
     """
     Emite un JWT para un usuario activo; cualquier fallo responde el mismo mensaje genérico.
-    Tras demasiados fallos para (correo, IP) responde 429 aunque la contraseña sea correcta.
+    Cada intento se reserva antes de consultar la BD; tras demasiados intentos sin éxito para
+    (correo, IP) responde 429 aunque la contraseña sea correcta. El éxito reinicia el contador.
     """
     key = throttle_key(correo, client_ip)
-    throttle.check(key)
+    throttle.reserve(key)
     user = get_active_user_by_email(db, correo)
     if user is None or not verify_password(password, user.password_hash):
-        throttle.on_failure(key)
         raise AuthenticationError(INVALID_CREDENTIALS)
     throttle.on_success(key)
     return issue_token(user)

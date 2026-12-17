@@ -28,14 +28,14 @@ def change_password(
     """
     Verifica la contraseña actual, aplica la política y, en UNA transacción con la fila
     bloqueada, guarda el nuevo hash y apaga `must_change_password`. Ante cualquier fallo
-    no persiste nada. Los intentos con la contraseña actual incorrecta cuentan para el límite.
+    no persiste nada. Cada intento se reserva antes de verificar; solo el cambio completo
+    reinicia el contador (un 422 de política tras la contraseña correcta también cuenta).
     """
     key = password_change_key(user_id)
-    throttle.check(key)
+    throttle.reserve(key)
     try:
         user = get_active_user_for_update(db, user_id)
         if user is None or not verify_password(current_password, user.password_hash):
-            throttle.on_failure(key)
             raise AuthenticationError(WRONG_CURRENT_PASSWORD)
         validate_new_password(new_password, current_password=current_password, correo=user.correo)
         user.password_hash = hash_password(new_password)

@@ -139,11 +139,8 @@ def test_rotation_is_atomic_when_commit_fails(db_session, new_session, identity_
     throttle_mod = identity_module("services.login_throttle")
 
     class _NoAttempts:
-        def failures(self, key):
-            return 0
-
-        def record_failure(self, key, window_seconds):
-            return None
+        def register_attempt(self, key, window_seconds):
+            return 1
 
         def reset(self, key):
             return None

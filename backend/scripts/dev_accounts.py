@@ -3,6 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from _common.domain.session_policy import bump_token_version
 from _common.models import Role, User
 from _common.security.passwords import generate_initial_password, hash_password
 
@@ -44,6 +45,7 @@ def issue_dev_credentials(db: Session, *, reset: bool = False) -> list[IssuedCre
         else:
             user.password_hash = hash_password(password)
             user.must_change_password = True
+            bump_token_version(user)  # las sesiones emitidas con la contraseña anterior dejan de valer
         issued.append(IssuedCredential(rol=role_name, correo=correo, password=password))
     db.commit()
     return issued

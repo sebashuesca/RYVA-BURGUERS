@@ -107,6 +107,22 @@ def test_admin_patch_without_sensitive_change_keeps_token(db_session, new_sessio
         assert session.get(User, target.id).token_version == 0
 
 
+@pytest.mark.parametrize("field", ["must_change_password", "activo", "role_id"])
+def test_admin_patch_explicit_null_is_no_change(db_session, new_session, apps, seeded, field):
+    _, admin_token = create_user_and_login(db_session, apps["identity"], "ADMIN")
+    target, target_token = create_user_and_login(db_session, apps["identity"], "CASHIER")
+    before = {"must_change_password": target.must_change_password, "activo": target.activo, "role_id": target.role_id}
+
+    resp = _admin_patch(apps, admin_token, target.id, {field: None})
+
+    assert resp.status_code == 200, resp.text
+    assert apps["identity"].get("/me", headers=auth_header(target_token)).status_code == 200
+    with new_session() as session:
+        stored = session.get(User, target.id)
+        assert stored.token_version == 0
+        assert getattr(stored, field) == before[field]
+
+
 def test_legacy_token_without_ver_accepted_while_version_zero(db_session, new_session, apps, seeded):
     user, _ = create_user(db_session, "CASHIER")
     legacy = _legacy_token(user)

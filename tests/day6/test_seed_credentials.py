@@ -87,6 +87,19 @@ def test_reset_dev_passwords_issues_new_ones_and_invalidates_old(apps, new_sessi
         assert new[correo][1] not in caplog.text
 
 
+def test_reset_dev_passwords_revokes_existing_sessions(apps, new_session):
+    _, first = _run(seed_demo, ["--dev-users"], new_session)
+    tokens = {correo: _login(apps, correo, pwd).json()["access_token"] for correo, (_, pwd) in _credentials(first).items()}
+    for token in tokens.values():
+        assert apps["identity"].get("/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+    code, _ = _run(seed_demo, ["--reset-dev-passwords"], new_session)
+
+    assert code == 0
+    for correo, token in tokens.items():
+        assert apps["identity"].get("/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401, correo
+
+
 def test_seed_without_dev_users_prints_no_credentials(new_session):
     code, output = _run(seed_demo, [], new_session)
 

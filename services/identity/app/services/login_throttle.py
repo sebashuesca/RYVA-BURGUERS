@@ -12,9 +12,9 @@ TOO_MANY_ATTEMPTS = "Demasiados intentos. Intenta más tarde"
 
 
 class AttemptStore(Protocol):
-    def failures(self, key: str) -> int: ...
-
-    def record_failure(self, key: str, window_seconds: int) -> None: ...
+    def register_attempt(self, key: str, window_seconds: int) -> int:
+        """Reserva atómicamente un intento y devuelve el total en la ventana, incluido este."""
+        ...
 
     def reset(self, key: str) -> None: ...
 
@@ -30,8 +30,10 @@ def password_change_key(user_id: object) -> str:
 
 class LoginThrottle:
     """
-    Bloquea tras `max_failures` fallos dentro de `window_seconds`. Si el store falla,
-    se registra un warning y se deja pasar (fail-open): el login nunca responde 500 por Redis.
+    Cada intento se reserva ANTES de verificar credenciales; el intento número `max_failures + 1`
+    dentro de `window_seconds` (sin éxito intermedio que reinicie) recibe 429. Decidir con el total
+    reservado, no con una lectura previa, evita que peticiones concurrentes se cuelen.
+    Si el store falla, se registra un warning y se deja pasar (fail-open): nunca 500 por Redis.
     """
 
     def __init__(self, store: AttemptStore, *, max_failures: int = 5, window_seconds: int = 900) -> None:
@@ -39,20 +41,14 @@ class LoginThrottle:
         self.max_failures = max_failures
         self.window_seconds = window_seconds
 
-    def check(self, key: str) -> None:
+    def reserve(self, key: str) -> None:
         try:
-            failures = self._store.failures(key)
+            attempts = self._store.register_attempt(key, self.window_seconds)
         except Exception as exc:  # noqa: BLE001 - fail-open deliberado
             logger.warning("login throttle store unavailable: %s", type(exc).__name__)
             return
-        if failures >= self.max_failures:
+        if attempts > self.max_failures:
             raise TooManyAttempts(TOO_MANY_ATTEMPTS, retry_after=self.window_seconds)
-
-    def on_failure(self, key: str) -> None:
-        try:
-            self._store.record_failure(key, self.window_seconds)
-        except Exception as exc:  # noqa: BLE001 - fail-open deliberado
-            logger.warning("login throttle store unavailable: %s", type(exc).__name__)
 
     def on_success(self, key: str) -> None:
         try:

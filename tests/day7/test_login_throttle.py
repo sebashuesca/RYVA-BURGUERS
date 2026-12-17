@@ -5,30 +5,28 @@ import logging
 
 import pytest
 
+from _common.domain.errors import TooManyAttempts
 from tests.support.factories import create_user
 
 WINDOW_SECONDS = 900
 
 
 class FakeAttemptStore:
+    """Contador compartido en memoria: `register_attempt` reserva y devuelve el total incluido este intento."""
+
     def __init__(self) -> None:
         self.counts: dict[str, int] = {}
 
-    def failures(self, key: str) -> int:
-        return self.counts.get(key, 0)
-
-    def record_failure(self, key: str, window_seconds: int) -> None:
+    def register_attempt(self, key: str, window_seconds: int) -> int:
         self.counts[key] = self.counts.get(key, 0) + 1
+        return self.counts[key]
 
     def reset(self, key: str) -> None:
         self.counts.pop(key, None)
 
 
 class BrokenAttemptStore:
-    def failures(self, key: str) -> int:
-        raise ConnectionError("redis down")
-
-    def record_failure(self, key: str, window_seconds: int) -> None:
+    def register_attempt(self, key: str, window_seconds: int) -> int:
         raise ConnectionError("redis down")
 
     def reset(self, key: str) -> None:
@@ -83,6 +81,23 @@ def test_success_resets_counter(db_session, apps, seeded, use_store):
     for _ in range(4):
         assert _login(apps, user.correo, "incorrecta-" + password).status_code == 401
     assert _login(apps, user.correo, password).status_code == 200
+
+
+def test_concurrent_reservations_decide_on_reserved_count(throttle_mod):
+    """6 intentos simultáneos (todos reservan antes de verificar) -> exactamente un 429."""
+    store = FakeAttemptStore()
+    throttles = [throttle_mod.LoginThrottle(store) for _ in range(6)]
+    blocked = 0
+
+    for throttle in throttles:  # ninguna verificación ni reset entre reservas
+        try:
+            throttle.reserve("misma-clave")
+        except TooManyAttempts as exc:
+            blocked += 1
+            assert exc.retry_after == WINDOW_SECONDS
+
+    assert blocked == 1
+    assert store.counts["misma-clave"] == 6
 
 
 def test_keys_are_hashed_and_lowercased(throttle_mod):

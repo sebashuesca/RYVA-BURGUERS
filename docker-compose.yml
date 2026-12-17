@@ -47,6 +47,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      # Solo se cree `X-Real-IP` si la conexión llega desde estas redes (gateway nginx en la red Docker).
+      TRUSTED_PROXY_CIDRS: "172.16.0.0/12,10.0.0.0/8,192.168.0.0/16"
     depends_on:
       mariadb:
         condition: service_healthy
@@ -211,6 +214,8 @@ services:
       - .env
     environment:
       RYVA_TEST_DATABASE: ryva_burgers_test
+      # Redis lógico aparte: las pruebas no tocan los contadores de intentos del entorno de desarrollo.
+      REDIS_DB: "1"
       ENABLE_OUTBOX_POLLER: "false"
       ENABLE_KITCHEN_SUBSCRIBER: "false"
     volumes:
