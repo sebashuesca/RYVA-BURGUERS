@@ -56,6 +56,27 @@ describe("TrackingPage", () => {
     expect(trackingStore.get("o-1")).toBeNull();
   });
 
+  it("404 with a token replaced by another tab switches to the new token instead of deleting it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const fetchMock = queueFetch(
+      jsonResponse(200, order({ estado: "PENDING" })),
+      jsonResponse(404, { detail: "Pedido no encontrado", code: "not_found" }),
+      jsonResponse(200, order({ estado: "ACCEPTED" })),
+    );
+    renderTracking();
+    await screen.findByText("Esperando confirmación del restaurante");
+
+    // Otra pestaña reintentó el alta con la misma clave: el servidor mató el token viejo.
+    trackingStore.save("o-1", "tok-nuevo");
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(await screen.findByText("Pedido aceptado")).toBeInTheDocument();
+    expect(headerOf(fetchMock.mock.calls[1], "X-Order-Token")).toBe("tok-secreto");
+    expect(headerOf(fetchMock.mock.calls[2], "X-Order-Token")).toBe("tok-nuevo");
+    expect(trackingStore.get("o-1")).toBe("tok-nuevo");
+  });
+
   it("without a stored token shows not found and calls nothing", () => {
     const fetchMock = queueFetch();
     renderTracking("o-desconocido");
