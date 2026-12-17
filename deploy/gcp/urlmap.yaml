@@ -1,0 +1,54 @@
+# URL map del balanceador externo (EXTERNAL_MANAGED). deploy.ps1 sustituye {{PROJECT_ID}}
+# y lo importa con `gcloud compute url-maps import ryva-urlmap --global`.
+# `/` -> SPA (web); `/api/<svc>/...` -> servicio Cloud Run con el prefijo reescrito a `/`.
+name: ryva-urlmap
+defaultService: projects/{{PROJECT_ID}}/global/backendServices/ryva-web-backend
+hostRules:
+  - hosts: ["*"]
+    pathMatcher: ryva
+pathMatchers:
+  - name: ryva
+    defaultService: projects/{{PROJECT_ID}}/global/backendServices/ryva-web-backend
+    routeRules:
+      - priority: 10
+        matchRules:
+          - prefixMatch: /api/identity/
+        service: projects/{{PROJECT_ID}}/global/backendServices/ryva-identity-backend
+        routeAction:
+          urlRewrite:
+            pathPrefixRewrite: /
+      - priority: 20
+        matchRules:
+          - prefixMatch: /api/catalog/
+        service: projects/{{PROJECT_ID}}/global/backendServices/ryva-catalog-backend
+        routeAction:
+          urlRewrite:
+            pathPrefixRewrite: /
+      - priority: 30
+        matchRules:
+          - prefixMatch: /api/orders/
+        service: projects/{{PROJECT_ID}}/global/backendServices/ryva-orders-backend
+        routeAction:
+          urlRewrite:
+            pathPrefixRewrite: /
+      - priority: 40
+        matchRules:
+          - prefixMatch: /api/kitchen/
+        service: projects/{{PROJECT_ID}}/global/backendServices/ryva-kitchen-backend
+        routeAction:
+          urlRewrite:
+            pathPrefixRewrite: /
+      - priority: 50
+        matchRules:
+          - prefixMatch: /api/notifications/
+        service: projects/{{PROJECT_ID}}/global/backendServices/ryva-notification-worker-backend
+        routeAction:
+          urlRewrite:
+            pathPrefixRewrite: /
+      - priority: 60
+        matchRules:
+          - prefixMatch: /api/admin/
+        service: projects/{{PROJECT_ID}}/global/backendServices/ryva-admin-api-backend
+        routeAction:
+          urlRewrite:
+            pathPrefixRewrite: /
