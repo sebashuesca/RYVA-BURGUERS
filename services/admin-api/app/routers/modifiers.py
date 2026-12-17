@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from _common.db import get_db
 
 from ..dependencies.auth import require_admin
-from ..repositories import catalog_repository as repo
 from ..schemas.catalog import (
     ModifierCreateIn,
     ModifierGroupCreateIn,
@@ -24,7 +23,7 @@ router = APIRouter(tags=["admin: modificadores"], dependencies=[Depends(require_
 
 @router.get("/modifier-groups", response_model=list[ModifierGroupOut])
 def list_modifier_groups(db: Session = Depends(get_db)) -> list[ModifierGroupOut]:
-    return [ModifierGroupOut.model_validate(g) for g in repo.list_modifier_groups(db)]
+    return [ModifierGroupOut.model_validate(g) for g in svc.list_groups(db)]
 
 
 @router.post("/modifier-groups", response_model=ModifierGroupOut, status_code=status.HTTP_201_CREATED)
@@ -46,7 +45,7 @@ def delete_modifier_group(group_id: uuid.UUID, db: Session = Depends(get_db)) ->
 
 @router.get("/modifiers", response_model=list[ModifierOut])
 def list_modifiers(db: Session = Depends(get_db)) -> list[ModifierOut]:
-    return [ModifierOut.model_validate(m) for m in repo.list_modifiers(db)]
+    return [ModifierOut.model_validate(m) for m in svc.list_modifiers(db)]
 
 
 @router.post("/modifiers", response_model=ModifierOut, status_code=status.HTTP_201_CREATED)

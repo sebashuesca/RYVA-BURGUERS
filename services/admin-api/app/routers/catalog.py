@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from _common.db import get_db
 
 from ..dependencies.auth import require_admin
-from ..repositories import catalog_repository as repo
 from ..schemas.catalog import (
     CategoryCreateIn,
     CategoryOut,
@@ -25,7 +24,7 @@ router = APIRouter(tags=["admin: catálogo"], dependencies=[Depends(require_admi
 
 @router.get("/categories", response_model=list[CategoryOut])
 def list_categories(db: Session = Depends(get_db)) -> list[CategoryOut]:
-    return [CategoryOut.model_validate(c) for c in repo.list_categories(db)]
+    return [CategoryOut.model_validate(c) for c in svc.list_categories(db)]
 
 
 @router.post("/categories", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
@@ -45,7 +44,7 @@ def delete_category(category_id: uuid.UUID, db: Session = Depends(get_db)) -> No
 
 @router.get("/products", response_model=list[ProductOut])
 def list_products(db: Session = Depends(get_db)) -> list[ProductOut]:
-    return [ProductOut.model_validate(p) for p in repo.list_products(db)]
+    return [ProductOut.model_validate(p) for p in svc.list_products(db)]
 
 
 @router.post("/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)

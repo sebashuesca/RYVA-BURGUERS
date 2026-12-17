@@ -9,19 +9,31 @@ import pytest
 
 from tests.support.architecture_rules import (
     FILE_MAX_LINES,
+    check_app_repositories_are_http_free,
+    check_common_http_allowlist,
     check_exception_handling,
     check_file_sizes,
     check_forbidden_modules,
+    check_layer_purity,
     check_main_only_wires,
     check_routers_have_no_sql,
+    check_routers_skip_repositories,
     check_services_are_http_free,
 )
 
-SERVICES_DIR = Path(__file__).resolve().parents[2] / "services"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SERVICES_DIR = REPO_ROOT / "services"
+COMMON_DIR = SERVICES_DIR / "_common"
+SCRIPTS_DIR = REPO_ROOT / "backend" / "scripts"
 LAYERED_SERVICES = ["identity", "catalog", "orders", "notification-worker", "admin-api", "kitchen"]
 
 
 # --- Código real -------------------------------------------------------------------------
+
+
+def test_every_service_is_guarded():
+    found = sorted(p.parent.parent.name for p in SERVICES_DIR.glob("*/app/main.py"))
+    assert found == sorted(LAYERED_SERVICES), "un servicio nuevo debe entrar en LAYERED_SERVICES"
 
 
 @pytest.mark.parametrize("service", LAYERED_SERVICES)
@@ -31,15 +43,27 @@ def test_service_is_layered(service):
     assert (app_dir / "routers").is_dir(), f"{service} no tiene routers/"
     assert check_main_only_wires(app_dir) == []
     assert check_routers_have_no_sql(app_dir) == []
+    assert check_routers_skip_repositories(app_dir) == []
     assert check_services_are_http_free(app_dir) == []
+    assert check_app_repositories_are_http_free(app_dir) == []
 
 
-def test_no_python_module_exceeds_size_limit():
-    assert check_file_sizes(SERVICES_DIR) == []
+def test_common_layers_are_pure():
+    assert check_layer_purity(COMMON_DIR) == []
 
 
-def test_exceptions_are_never_swallowed():
-    assert check_exception_handling(SERVICES_DIR) == []
+def test_only_declared_http_adapters_in_common_import_fastapi():
+    assert check_common_http_allowlist(COMMON_DIR) == []
+
+
+@pytest.mark.parametrize("root", [SERVICES_DIR, SCRIPTS_DIR], ids=["services", "backend-scripts"])
+def test_no_python_module_exceeds_size_limit(root):
+    assert check_file_sizes(root) == []
+
+
+@pytest.mark.parametrize("root", [SERVICES_DIR, SCRIPTS_DIR], ids=["services", "backend-scripts"])
+def test_exceptions_are_never_swallowed(root):
+    assert check_exception_handling(root) == []
 
 
 def test_dismantled_monoliths_do_not_come_back():
@@ -127,3 +151,50 @@ def test_forbidden_module_guard_detects_resurrected_order_service(tmp_path):
     _write(tmp_path / "_common/order_service.py", "from .use_cases.create_order import *  # wrapper\n")
 
     assert check_forbidden_modules(tmp_path) == ["_common/order_service.py no debe existir (monolito desarmado)"]
+
+
+def test_layer_purity_guard_detects_web_and_sql_leaks(tmp_path):
+    _write(tmp_path / "domain/ok.py", "from dataclasses import dataclass\n")
+    _write(tmp_path / "domain/sql.py", "from sqlalchemy.orm import Session\n")
+    _write(tmp_path / "domain/web.py", "from fastapi import HTTPException\n")
+    _write(tmp_path / "use_cases/ok.py", "from sqlalchemy.orm import Session\n")
+    _write(tmp_path / "use_cases/web.py", "raise HTTPException(404)\n")
+    _write(tmp_path / "repositories/web.py", "from starlette.requests import Request\n")
+
+    assert check_layer_purity(tmp_path) == [
+        "_common/domain/sql.py depende de SQLAlchemy (el dominio es puro)",
+        "_common/domain/web.py depende de FastAPI/HTTP",
+        "_common/use_cases/web.py depende de FastAPI/HTTP",
+        "_common/repositories/web.py depende de FastAPI/HTTP",
+    ]
+
+
+def test_common_http_allowlist_guard_detects_new_adapters(tmp_path):
+    for allowed in ("auth.py", "http_errors.py", "health.py"):
+        _write(tmp_path / allowed, "from fastapi import Depends\n")
+    _write(tmp_path / "order_helpers.py", "from fastapi import HTTPException\n")
+    _write(tmp_path / "security/tokens.py", "from fastapi import Header\n")
+    _write(tmp_path / "schemas.py", "from pydantic import BaseModel\n")
+
+    assert check_common_http_allowlist(tmp_path) == [
+        "_common/order_helpers.py importa FastAPI/HTTP y no es un adaptador permitido",
+        "_common/security/tokens.py importa FastAPI/HTTP y no es un adaptador permitido",
+    ]
+
+
+def test_router_guard_detects_direct_repository_imports(tmp_path):
+    _write(tmp_path / "routers/ok.py", "from ..services import menu_service\n")
+    _write(tmp_path / "routers/local.py", "from ..repositories import menu_repository as repo\n")
+    _write(tmp_path / "routers/shared.py", "from _common.repositories.order_repository import load_order_full\n")
+
+    assert check_routers_skip_repositories(tmp_path) == [
+        "routers/local.py importa repositorios directamente",
+        "routers/shared.py importa repositorios directamente",
+    ]
+
+
+def test_app_repository_guard_detects_http_dependencies(tmp_path):
+    _write(tmp_path / "repositories/ok.py", "from sqlalchemy import select\n")
+    _write(tmp_path / "repositories/web.py", "from fastapi import HTTPException\n")
+
+    assert check_app_repositories_are_http_free(tmp_path) == ["repositories/web.py depende de FastAPI/HTTP"]

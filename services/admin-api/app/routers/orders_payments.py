@@ -11,8 +11,8 @@ from _common.use_cases.payment_decisions import confirm_payment as confirm_payme
 from _common.use_cases.payment_decisions import reject_payment as reject_payment_uc
 
 from ..dependencies.auth import require_admin
-from ..repositories import order_repository as repo
 from ..schemas.payments import OrderOut, PaymentDecisionIn, PaymentOut
+from ..services import order_inbox_service
 
 router = APIRouter(tags=["admin: pedidos y pagos"], dependencies=[Depends(require_admin)])
 
@@ -23,7 +23,7 @@ def list_orders(
     origen: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> list[OrderOut]:
-    return [OrderOut.model_validate(o) for o in repo.list_orders(db, estado=estado, origen=origen)]
+    return [OrderOut.model_validate(o) for o in order_inbox_service.list_orders(db, estado=estado, origen=origen)]
 
 
 @router.post("/payments/{payment_id}/confirm", response_model=PaymentOut)

@@ -13,6 +13,14 @@ from ..schemas.catalog import CategoryCreateIn, CategoryUpdateIn, ProductCreateI
 from .common import apply_updates, commit_or_conflict
 
 
+def list_categories(db: Session) -> list[Category]:
+    return repo.list_categories(db)
+
+
+def list_products(db: Session) -> list[Product]:
+    return repo.list_products(db)
+
+
 def create_category(db: Session, payload: CategoryCreateIn) -> Category:
     category = Category(nombre=payload.nombre.strip(), orden=payload.orden, activo=payload.activo)
     db.add(category)

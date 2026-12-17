@@ -7,11 +7,10 @@ from sqlalchemy.orm import Session
 
 from _common.auth import get_optional_user
 from _common.db import get_db
-from _common.domain.errors import NotFoundError
 from _common.models import User
 from _common.use_cases.create_order import create_order as create_order_uc
-from _common.repositories.order_repository import load_order_by_idempotency, load_order_full
 from _common.schemas import OrderCreateIn, OrderOut, PaymentOut
+from _common.use_cases import order_queries
 from _common.use_cases.order_transitions import declare_transfer_payment
 
 router = APIRouter(tags=["orders: public"])
@@ -51,15 +50,9 @@ def declare_transfer(order_id: uuid.UUID, db: Session = Depends(get_db)) -> Paym
 
 @router.get("/orders/{order_id}", response_model=OrderOut)
 def get_order(order_id: uuid.UUID, db: Session = Depends(get_db)) -> OrderOut:
-    order = load_order_full(db, order_id)
-    if order is None:
-        raise NotFoundError("Pedido no encontrado")
-    return OrderOut.model_validate(order)
+    return OrderOut.model_validate(order_queries.get_order(db, order_id))
 
 
 @router.get("/orders/by-idempotency/{idempotency_key}", response_model=OrderOut)
 def get_order_by_idempotency(idempotency_key: str, db: Session = Depends(get_db)) -> OrderOut:
-    order = load_order_by_idempotency(db, idempotency_key)
-    if order is None:
-        raise NotFoundError("Pedido no encontrado")
-    return OrderOut.model_validate(order)
+    return OrderOut.model_validate(order_queries.get_order_by_idempotency(db, idempotency_key))

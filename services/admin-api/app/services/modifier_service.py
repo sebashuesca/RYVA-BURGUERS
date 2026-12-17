@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from _common.domain.errors import InvalidCommandError
 from _common.models import Modifier, ModifierGroup
 
+from ..repositories import catalog_repository as repo
 from ..repositories.base import get_or_raise
 from ..schemas.catalog import ModifierCreateIn, ModifierGroupCreateIn, ModifierGroupUpdateIn, ModifierUpdateIn
 from .common import apply_updates, commit_or_conflict
@@ -17,6 +18,14 @@ GROUP_LABEL = "Grupo de modificadores"
 def _ensure_min_max(minimo: int, maximo: int) -> None:
     if maximo < minimo:
         raise InvalidCommandError("maximo debe ser mayor o igual que minimo")
+
+
+def list_groups(db: Session) -> list[ModifierGroup]:
+    return repo.list_modifier_groups(db)
+
+
+def list_modifiers(db: Session) -> list[Modifier]:
+    return repo.list_modifiers(db)
 
 
 def create_group(db: Session, payload: ModifierGroupCreateIn) -> ModifierGroup:

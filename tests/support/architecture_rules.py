@@ -22,6 +22,52 @@ def check_forbidden_modules(services_root: Path) -> list[str]:
     return [f"{rel} no debe existir (monolito desarmado)" for rel in FORBIDDEN_MODULES if (services_root / rel).exists()]
 
 
+SQLALCHEMY_ANY_IMPORT = re.compile(r"^\s*(from|import) sqlalchemy\b", re.MULTILINE)
+REPOSITORY_IMPORT = re.compile(r"^\s*(from|import) \S*\brepositories\b", re.MULTILINE)
+
+# Únicos módulos de `_common` que son adaptadores HTTP (pueden importar FastAPI/Starlette).
+COMMON_HTTP_ADAPTERS = frozenset({"auth.py", "http_errors.py", "health.py"})
+
+
+def check_layer_purity(common_dir: Path) -> list[str]:
+    """`_common/domain` sin SQLAlchemy ni web; `_common/use_cases` y `_common/repositories` sin web."""
+    problems = []
+    for layer, forbid_sql in (("domain", True), ("use_cases", False), ("repositories", False)):
+        for module in sorted((common_dir / layer).rglob("*.py")):
+            src = module.read_text(encoding="utf-8")
+            name = f"{layer}/{module.relative_to(common_dir / layer).as_posix()}"
+            if WEB_FRAMEWORK.search(src):
+                problems.append(f"_common/{name} depende de FastAPI/HTTP")
+            if forbid_sql and SQLALCHEMY_ANY_IMPORT.search(src):
+                problems.append(f"_common/{name} depende de SQLAlchemy (el dominio es puro)")
+    return problems
+
+
+def check_common_http_allowlist(common_dir: Path) -> list[str]:
+    return [
+        f"_common/{_rel(module, common_dir)} importa FastAPI/HTTP y no es un adaptador permitido"
+        for module in _python_files(common_dir)
+        if _rel(module, common_dir) not in COMMON_HTTP_ADAPTERS and WEB_FRAMEWORK.search(module.read_text(encoding="utf-8"))
+    ]
+
+
+def check_app_repositories_are_http_free(app_dir: Path) -> list[str]:
+    return [
+        f"repositories/{module.name} depende de FastAPI/HTTP"
+        for module in sorted((app_dir / "repositories").glob("*.py"))
+        if WEB_FRAMEWORK.search(module.read_text(encoding="utf-8"))
+    ]
+
+
+def check_routers_skip_repositories(app_dir: Path) -> list[str]:
+    """HTTP -> servicios/casos de uso -> repositorios: un router nunca salta a la capa de datos."""
+    return [
+        f"routers/{router.name} importa repositorios directamente"
+        for router in sorted((app_dir / "routers").glob("*.py"))
+        if REPOSITORY_IMPORT.search(router.read_text(encoding="utf-8"))
+    ]
+
+
 def _rel(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 

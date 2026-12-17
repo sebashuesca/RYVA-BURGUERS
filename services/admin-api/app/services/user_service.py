@@ -14,6 +14,14 @@ from ..schemas.users import UserCreateIn, UserUpdateIn
 from .common import apply_updates, commit_or_conflict
 
 
+def list_roles(db: Session) -> list[Role]:
+    return repo.list_roles(db)
+
+
+def list_users(db: Session) -> list[User]:
+    return repo.list_users(db)
+
+
 def create_user(db: Session, payload: UserCreateIn) -> User:
     role = get_or_raise(db, Role, payload.role_id, "Rol")
     user = User(
