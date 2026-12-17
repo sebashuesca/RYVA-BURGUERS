@@ -12,6 +12,9 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GATEWAY_CONF = REPO_ROOT / "gateway" / "nginx.conf"
 SPA_CONF = REPO_ROOT / "frontend" / "nginx.spa.conf"
+SPA_HEADERS = REPO_ROOT / "frontend" / "nginx.security-headers.conf"
+SNIPPET_INCLUDE = "include /etc/nginx/snippets/security-headers.conf"
+SECURITY_HEADERS = ("Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy")
 FRONTEND_DOCKERFILE = REPO_ROOT / "frontend" / "Dockerfile"
 COMPOSE = REPO_ROOT / "docker-compose.yml"
 
@@ -104,3 +107,29 @@ def test_web_image_and_service_wired():
     assert "ports" not in web, "el SPA solo se publica a través del gateway"
     assert web["networks"] == ["ryva_internal"]
     assert "web" in services["nginx"]["depends_on"]
+
+
+def test_spa_sends_security_headers_without_gateway():
+    """En Cloud Run `/` va directo del balanceador a `web`: el SPA debe traer sus propias cabeceras."""
+    snippet = SPA_HEADERS.read_text(encoding="utf-8")
+    csp_directive = r'add_header\s+Content-Security-Policy\s+"' + re.escape(CSP) + r'"\s+always\s*;'
+    assert re.search(csp_directive, snippet)
+    assert 'add_header X-Frame-Options "DENY" always' in directives(snippet)
+    assert 'add_header X-Content-Type-Options "nosniff" always' in directives(snippet)
+    assert 'add_header Referrer-Policy "strict-origin-when-cross-origin" always' in directives(snippet)
+
+    conf = SPA_CONF.read_text(encoding="utf-8")
+    assert SNIPPET_INCLUDE in directives(server_level(conf))
+    # Un add_header propio en un location anula los heredados: ese location repite el include.
+    for name, body in location_blocks(conf).items():
+        if "add_header" in body:
+            assert SNIPPET_INCLUDE in directives(body), f"location {name} pierde las cabeceras de seguridad"
+
+    dockerfile = FRONTEND_DOCKERFILE.read_text(encoding="utf-8")
+    assert "COPY nginx.security-headers.conf /etc/nginx/snippets/security-headers.conf" in dockerfile
+
+
+def test_gateway_does_not_duplicate_spa_security_headers():
+    root = directives(location_blocks(GATEWAY_CONF.read_text(encoding="utf-8"))["/"])
+    for header in SECURITY_HEADERS:
+        assert f"proxy_hide_header {header}" in root

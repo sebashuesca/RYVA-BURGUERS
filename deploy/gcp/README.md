@@ -106,7 +106,7 @@ se detiene y los servicios siguen en la versión anterior.
 
 ## Comprobaciones tras desplegar
 
-- `curl -I https://<dominio>/` → `200`, cabecera `Cache-Control: no-cache` en `index.html`.
+- `curl -I https://<dominio>/` → `200`, `Cache-Control: no-cache` y las cabeceras `Content-Security-Policy`, `X-Frame-Options: DENY` y `X-Content-Type-Options: nosniff` (las pone el propio contenedor `web`: en GCP no hay gateway nginx).
 - `https://<dominio>/api/catalog/menu` → `200`.
 - Los `*.run.app` de cada servicio responden `404`/`403` desde Internet (ingreso restringido).
 - Login con 6 contraseñas erróneas desde la misma IP → `429` con `Retry-After`; desde otra IP
