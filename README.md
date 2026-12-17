@@ -46,7 +46,7 @@ El runner usa la base `ryva_burgers_test` y la base lógica de Redis `1`, así q
 
 ## Reglas de negocio y seguridad
 
-**Entrada a cocina.** Ningún pedido web público ni ningún `TRANSFER` (tampoco en POS) llega a cocina sin confirmación del ADMIN: queda `PENDING`. Un POS con `CASH` o `LOCAL_CARD` entra directo como `ACCEPTED` y se publica en Redis. Flujo del KDS: `PENDING → ACCEPTED → PREPARING → READY → DELIVERED`.
+**Entrada a cocina.** Ningún pedido web público ni ningún `TRANSFER` (tampoco en POS) llega a cocina sin confirmación del ADMIN: queda `PENDING`. Solo el `ADMIN` (o Telegram, que actúa como ADMIN) acepta pedidos web públicos con `POST /orders/{id}/accept`; el `CASHIER` recibe `403 web_order_requires_admin` y solo opera `/pos`. Un POS con `CASH` o `LOCAL_CARD` entra directo como `ACCEPTED` y se publica en Redis. Flujo del KDS: `PENDING → ACCEPTED → PREPARING → READY → DELIVERED`.
 
 **Contraseñas.** Política única (identity y alta de personal en admin-api): de 12 a 128 caracteres, distinta de la actual y sin la parte local del correo. Toda cuenta nueva nace con `must_change_password=true`: hasta rotarla, cualquier servicio responde `403 password_change_required` (salvo `GET /me` y `POST /password/change`). Solo el propio usuario puede completar la rotación; admin-api no puede apagarla.
 

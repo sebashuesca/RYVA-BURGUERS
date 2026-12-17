@@ -8,7 +8,7 @@ Regla de entrada a cocina (NO negociable), como función pura:
 
 from dataclasses import dataclass
 
-from .errors import InvalidCommandError
+from .errors import InvalidCommandError, WebOrderRequiresAdmin
 
 PAYMENT_METHODS = frozenset({"CASH", "LOCAL_CARD", "TRANSFER"})
 IN_PERSON_METHODS = frozenset({"CASH", "LOCAL_CARD"})
@@ -24,6 +24,12 @@ class EntryDecision:
 
 _PENDING_APPROVAL = EntryDecision("PENDING", "PENDING", alert_admin=True, publish_to_kitchen=False)
 _DIRECT_TO_KITCHEN = EntryDecision("ACCEPTED", "CONFIRMED", alert_admin=False, publish_to_kitchen=True)
+
+
+def ensure_web_accept_by_admin(origen: str, actor_role: str | None) -> None:
+    """Un pedido web público solo lo acepta el ADMIN (Telegram actúa con rol ADMIN)."""
+    if origen == "WEB" and actor_role != "ADMIN":
+        raise WebOrderRequiresAdmin("Solo el ADMIN puede aceptar pedidos web públicos")
 
 
 def decide_entry(*, direct_pos: bool, payment_method: str) -> EntryDecision:

@@ -40,7 +40,7 @@ def test_accept_blocks_unconfirmed_transfer(new_session, apps, seeded, kitchen_p
         _run(new_session, declare_transfer_payment, order_id)
 
     with pytest.raises(TransferP0Violation):
-        _run(new_session, accept_order, order_id, actor_user_id=None)
+        _run(new_session, accept_order, order_id, actor_user_id=None, actor_role="ADMIN")
 
     assert _estado(new_session, order["id"]) == "PENDING"
     assert count_kitchen_messages(kitchen_pubsub, order["id"]) == 0
@@ -59,7 +59,7 @@ def test_accept_cash_publishes_kitchen_and_records_history(new_session, apps, se
     order = create_web_order(apps["orders"], product, termino, "CASH")
     order_id = uuid.UUID(order["id"])
 
-    accepted = _run(new_session, accept_order, order_id, actor_user_id=None)
+    accepted = _run(new_session, accept_order, order_id, actor_user_id=None, actor_role="ADMIN")
 
     assert accepted.estado == "ACCEPTED"
     event = wait_for_kitchen_order(kitchen_pubsub, order["id"])
@@ -82,7 +82,7 @@ def test_accept_survives_redis_outage(new_session, apps, seeded, monkeypatch, ca
 
     monkeypatch.setattr(kitchen_publisher, "get_redis_client", _redis_down)
     with caplog.at_level(logging.WARNING, logger="ryva.kitchen_publisher"):
-        accepted = _run(new_session, accept_order, uuid.UUID(order["id"]), actor_user_id=None)
+        accepted = _run(new_session, accept_order, uuid.UUID(order["id"]), actor_user_id=None, actor_role="ADMIN")
 
     assert accepted.estado == "ACCEPTED"
     assert _estado(new_session, order["id"]) == "ACCEPTED"
@@ -117,4 +117,4 @@ def test_declare_after_reject_is_conflict(new_session, apps, seeded):
 
 def test_missing_order_is_not_found(new_session):
     with pytest.raises(NotFoundError):
-        _run(new_session, accept_order, uuid.uuid4(), actor_user_id=None)
+        _run(new_session, accept_order, uuid.uuid4(), actor_user_id=None, actor_role="ADMIN")

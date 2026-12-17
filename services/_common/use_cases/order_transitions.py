@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from ..domain.errors import InvalidCommandError, PaymentStateConflict
+from ..domain.order_entry import ensure_web_accept_by_admin
 from ..domain.order_states import validate_order_transition
 from ..domain.transfer_guard import ensure_transfer_p0_guard
 from ..messaging.kitchen_publisher import safe_publish_kitchen_order
@@ -52,11 +53,17 @@ def declare_transfer_payment(db: Session, order_id: uuid.UUID) -> Payment:
     return payment
 
 
-def accept_order(db: Session, order_id: uuid.UUID, *, actor_user_id: uuid.UUID | None) -> Order:
-    """PENDING -> ACCEPTED (Telegram o personal). Bloqueado por P0 si hay TRANSFER sin confirmar."""
+def accept_order(
+    db: Session, order_id: uuid.UUID, *, actor_user_id: uuid.UUID | None, actor_role: str | None
+) -> Order:
+    """
+    PENDING -> ACCEPTED (Telegram o personal). Bloqueado por P0 si hay TRANSFER sin confirmar
+    y, para pedidos web públicos, si el actor no es ADMIN.
+    """
     order = get_order_for_update(db, order_id)
     try:
         ensure_transfer_p0_guard(order.payments)
+        ensure_web_accept_by_admin(order.origen, actor_role)
         _record_transition(db, order, "ACCEPTED", actor_user_id)
     except Exception:
         db.rollback()

@@ -84,22 +84,22 @@ def test_public_endpoint_never_sends_web_orders_to_kitchen_even_if_origen_pos_is
 
 def test_staff_accept_endpoint_enforces_p0_and_accepts_cash(db_session, apps, seeded, kitchen_pubsub):
     product, termino = seeded
-    _, cashier_token = create_user_and_login(db_session, apps["identity"], "CASHIER")
+    _, admin_token = create_user_and_login(db_session, apps["identity"], "ADMIN")
     transfer = create_web_order(apps["orders"], product, termino, "TRANSFER")
     cash = create_web_order(apps["orders"], product, termino, "CASH")
 
     declared = apps["orders"].post(f"/orders/{transfer['id']}/payment/declare", headers=order_token_header(transfer))
     assert declared.json()["estado"] == "DECLARED"
 
-    blocked = apps["orders"].post(f"/orders/{transfer['id']}/accept", headers=auth_header(cashier_token))
+    blocked = apps["orders"].post(f"/orders/{transfer['id']}/accept", headers=auth_header(admin_token))
     assert blocked.status_code == 403
     assert blocked.json()["code"] == "transfer_requires_admin"
 
-    ok = apps["orders"].post(f"/orders/{cash['id']}/accept", headers=auth_header(cashier_token))
+    ok = apps["orders"].post(f"/orders/{cash['id']}/accept", headers=auth_header(admin_token))
     assert ok.status_code == 200 and ok.json()["estado"] == "ACCEPTED"
     assert wait_for_kitchen_order(kitchen_pubsub, cash["id"]) is not None
 
-    again = apps["orders"].post(f"/orders/{cash['id']}/accept", headers=auth_header(cashier_token))
+    again = apps["orders"].post(f"/orders/{cash['id']}/accept", headers=auth_header(admin_token))
     assert again.status_code == 409
 
 

@@ -59,7 +59,7 @@ def test_confirming_cash_of_already_accepted_order_does_not_republish_to_kitchen
     product, termino = seeded
     order = create_web_order(apps["orders"], product, termino, "CASH")
     with new_session() as session:
-        accept_order(session, uuid.UUID(order["id"]), actor_user_id=None)  # vía Telegram / caja
+        accept_order(session, uuid.UUID(order["id"]), actor_user_id=None, actor_role="ADMIN")  # vía Telegram / caja
 
     assert _confirm(apps, order, admin_token).status_code == 200
 
@@ -86,7 +86,7 @@ def test_reject_payment_of_order_already_in_kitchen_is_conflict_and_changes_noth
     product, termino = seeded
     order = create_web_order(apps["orders"], product, termino, "CASH")
     with new_session() as session:
-        accept_order(session, uuid.UUID(order["id"]), actor_user_id=None)
+        accept_order(session, uuid.UUID(order["id"]), actor_user_id=None, actor_role="ADMIN")
 
     resp = _reject(apps, order, admin_token)
 

@@ -34,7 +34,7 @@ def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
         command = parse_command(parsed.data)
         if command.action == "approve":
             # Regla P0: accept_order lanza TransferP0Violation para TRANSFER sin confirmar.
-            order = accept_order(db, command.order_id, actor_user_id=None)
+            order = accept_order(db, command.order_id, actor_user_id=None, actor_role="ADMIN")
         else:
             order = reject_order(db, command.order_id, actor_user_id=None)
     except DomainError as exc:

@@ -40,5 +40,8 @@ def accept_pending_order(
     db: Session = Depends(get_db),
     staff_user: User = Depends(require_staff),
 ) -> OrderOut:
-    """Acepta un pedido web CASH/LOCAL_CARD; TRANSFER sin confirmar -> 403 (Regla P0)."""
-    return OrderOut.model_validate(accept_order(db, order_id, actor_user_id=staff_user.id))
+    """Acepta un pedido web (solo ADMIN, si no 403); TRANSFER sin confirmar -> 403 (Regla P0)."""
+    role_name = staff_user.role.nombre if staff_user.role else None
+    return OrderOut.model_validate(
+        accept_order(db, order_id, actor_user_id=staff_user.id, actor_role=role_name)
+    )

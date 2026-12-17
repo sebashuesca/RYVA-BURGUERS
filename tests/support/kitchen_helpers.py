@@ -23,7 +23,7 @@ def create_pos_order(orders: TestClient, token: str, product, termino, payment_m
 
 def accept_web_order(new_session: sessionmaker, order_id: str) -> None:
     with new_session() as session:
-        accept_order(session, uuid.UUID(order_id), actor_user_id=None)
+        accept_order(session, uuid.UUID(order_id), actor_user_id=None, actor_role="ADMIN")
 
 
 def force_order_state(new_session: sessionmaker, order_id: str, estado: str) -> None:

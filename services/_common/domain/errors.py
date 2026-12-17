@@ -21,6 +21,12 @@ class TransferP0Violation(DomainError):
     code = "transfer_requires_admin"
 
 
+class WebOrderRequiresAdmin(DomainError):
+    """Solo el ADMIN acepta pedidos web públicos; el CASHIER opera únicamente el POS."""
+
+    code = "web_order_requires_admin"
+
+
 class InvalidTransitionError(DomainError):
     code = "invalid_transition"
 

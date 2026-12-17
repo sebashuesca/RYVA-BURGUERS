@@ -16,11 +16,13 @@ from .domain.errors import (
     PaymentStateConflict,
     TooManyAttempts,
     TransferP0Violation,
+    WebOrderRequiresAdmin,
 )
 
 DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     NotFoundError: status.HTTP_404_NOT_FOUND,
     TransferP0Violation: status.HTTP_403_FORBIDDEN,
+    WebOrderRequiresAdmin: status.HTTP_403_FORBIDDEN,
     InvalidTransitionError: status.HTTP_409_CONFLICT,
     PaymentStateConflict: status.HTTP_409_CONFLICT,
     InvalidCommandError: status.HTTP_422_UNPROCESSABLE_ENTITY,
