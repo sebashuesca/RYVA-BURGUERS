@@ -1,3 +1,5 @@
+import importlib
+
 import pytest
 from sqlalchemy.orm import sessionmaker
 
@@ -21,6 +23,17 @@ def new_session(test_engine):
     """
     factory = sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False)
     return factory
+
+
+@pytest.fixture()
+def outbox(apps):
+    """Módulo workers.outbox_processor del notification-worker (cargado como paquete aislado)."""
+    return importlib.import_module("ryva_test_notification_worker_app.workers.outbox_processor")
+
+
+@pytest.fixture()
+def outbox_poller(apps):
+    return importlib.import_module("ryva_test_notification_worker_app.workers.outbox_poller")
 
 
 @pytest.fixture()

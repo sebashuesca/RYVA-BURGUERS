@@ -17,8 +17,13 @@ from sqlalchemy import (
     TypeDecorator,
     text,
 )
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
+
+
+# DATETIME(6) en MariaDB: orden cronológico fiable de intentos y eventos del outbox.
+PreciseDateTime = DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql", "mariadb")
 
 
 def utcnow() -> datetime:
@@ -309,10 +314,21 @@ class OutboxEvent(Base):
     evento: Mapped[str] = mapped_column(String(80), nullable=False)
     payload: Mapped[dict] = mapped_column(JSON, nullable=False)
     procesado_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    creado_en: Mapped[datetime] = mapped_column(
+        PreciseDateTime,
+        nullable=False,
+        default=utcnow,
+        server_default=text("CURRENT_TIMESTAMP(6)"),
+    )
 
     order: Mapped["Order"] = relationship(back_populates="outbox_events")
     attempts: Mapped[list["NotificationAttempt"]] = relationship(
         back_populates="event", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        # Permite al worker reclamar el pendiente más antiguo sin filesort ni bloquear de más.
+        Index("ix_outbox_pending_fifo", "procesado_en", "creado_en"),
     )
 
 
@@ -326,6 +342,6 @@ class NotificationAttempt(Base):
     canal: Mapped[str] = mapped_column(String(40), nullable=False)
     estado: Mapped[str] = mapped_column(String(32), nullable=False)
     detalle: Mapped[str | None] = mapped_column(Text, nullable=True)
-    fecha: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    fecha: Mapped[datetime] = mapped_column(PreciseDateTime, nullable=False, default=utcnow)
 
     event: Mapped["OutboxEvent"] = relationship(back_populates="attempts")

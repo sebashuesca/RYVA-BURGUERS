@@ -1,3 +1,5 @@
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 import os
 from fastapi import FastAPI, status
 from fastapi.responses import JSONResponse
@@ -52,13 +54,19 @@ def _check_redis() -> bool:
         client.close()
 
 
-def create_service_app(service_name: str, description: str, root_path: str = "") -> FastAPI:
+def create_service_app(
+    service_name: str,
+    description: str,
+    root_path: str = "",
+    lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
+) -> FastAPI:
     """Create a FastAPI instance with standardized / and /health endpoints."""
     app = FastAPI(
         title=f"RYVA BURGERS · {service_name}",
         version="0.1.0",
         description=description,
         root_path=root_path,
+        lifespan=lifespan,
     )
 
     register_domain_error_handlers(app)
