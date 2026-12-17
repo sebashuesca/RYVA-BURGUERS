@@ -1,0 +1,102 @@
+"""Reglas de arquitectura como funciones puras: devuelven la lista de violaciones encontradas."""
+
+from pathlib import Path
+import re
+
+MAIN_MAX_LINES = 40
+FILE_MAX_LINES = 300
+
+ROUTE_DECORATOR = re.compile(r"@(app|router)\.(get|post|put|patch|delete)\(")
+SQL_HINT = re.compile(r"\bselect\(|\bdb\.(add|commit|scalar|scalars|execute|query|delete|flush)\(")
+SQLALCHEMY_CORE_IMPORT = re.compile(r"^\s*(from sqlalchemy import|import sqlalchemy\b)", re.MULTILINE)
+WEB_FRAMEWORK = re.compile(r"^\s*(from|import) (fastapi|starlette)\b|\bHTTPException\b", re.MULTILINE)
+EXCEPT_CLAUSE = re.compile(r"^(?P<indent>\s*)except\b(?P<what>[^:]*):(?P<inline>.*)$")
+HANDLED = re.compile(r"\blogger\.\w+\(|\braise\b")
+
+
+def _rel(path: Path, root: Path) -> str:
+    return path.relative_to(root).as_posix()
+
+
+def _python_files(root: Path) -> list[Path]:
+    return sorted(
+        p for p in root.rglob("*.py") if "__pycache__" not in p.parts and "alembic" not in p.relative_to(root).parts
+    )
+
+
+def check_main_only_wires(app_dir: Path) -> list[str]:
+    main = app_dir / "main.py"
+    if not main.exists():
+        return [f"{main.name} no existe"]
+    src = main.read_text(encoding="utf-8")
+    problems = []
+    if ROUTE_DECORATOR.search(src):
+        problems.append("main.py define rutas")
+    if SQL_HINT.search(src):
+        problems.append("main.py accede a la BD")
+    if len(src.splitlines()) > MAIN_MAX_LINES:
+        problems.append(f"main.py supera {MAIN_MAX_LINES} líneas")
+    return problems
+
+
+def check_routers_have_no_sql(app_dir: Path) -> list[str]:
+    problems = []
+    for router in sorted((app_dir / "routers").glob("*.py")):
+        src = router.read_text(encoding="utf-8")
+        if SQL_HINT.search(src):
+            problems.append(f"routers/{router.name} mezcla SQL con HTTP")
+        if SQLALCHEMY_CORE_IMPORT.search(src):
+            problems.append(f"routers/{router.name} importa sqlalchemy core (solo se permite Session)")
+    return problems
+
+
+def check_services_are_http_free(app_dir: Path) -> list[str]:
+    problems = []
+    for module in sorted((app_dir / "services").glob("*.py")):
+        if WEB_FRAMEWORK.search(module.read_text(encoding="utf-8")):
+            problems.append(f"services/{module.name} depende de FastAPI/HTTP")
+    return problems
+
+
+def check_file_sizes(root: Path, limit: int = FILE_MAX_LINES) -> list[str]:
+    return [
+        f"{_rel(p, root)} tiene {n} líneas (máx. {limit})"
+        for p in _python_files(root)
+        if (n := len(p.read_text(encoding="utf-8").splitlines())) > limit
+    ]
+
+
+def _handler_body(lines: list[str], start: int, indent: int) -> list[str]:
+    body = []
+    for line in lines[start + 1 :]:
+        if line.strip() == "":
+            continue
+        if len(line) - len(line.lstrip()) <= indent:
+            break
+        body.append(line.strip())
+    return body
+
+
+def check_exception_handling(root: Path) -> list[str]:
+    """
+    - Prohibido `except:` desnudo y cualquier handler cuyo cuerpo sea solo `pass`/`...`.
+    - `except Exception`/`BaseException` debe loguear (logger.*) o relanzar (raise)
+      dentro de sus 3 primeras líneas.
+    """
+    problems = []
+    for path in _python_files(root):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for i, line in enumerate(lines):
+            match = EXCEPT_CLAUSE.match(line)
+            if not match:
+                continue
+            where = f"{_rel(path, root)}:{i + 1}"
+            what, inline = match["what"].strip(), match["inline"].split("#", 1)[0].strip()
+            body = [inline] if inline else _handler_body(lines, i, len(match["indent"]))
+            if what == "":
+                problems.append(f"{where} usa `except:` desnudo")
+            if body and all(stmt in ("pass", "...") for stmt in body):
+                problems.append(f"{where} silencia la excepción (`pass`)")
+            elif re.search(r"\b(Base)?Exception\b", what) and not any(HANDLED.search(s) for s in body[:3]):
+                problems.append(f"{where} captura {what} sin logger ni raise")
+    return problems

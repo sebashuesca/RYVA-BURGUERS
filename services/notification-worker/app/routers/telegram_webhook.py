@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from _common.db import get_db
 
 from ..services.telegram_actions import handle_update
-from ..services.webhook_auth import verify_webhook_secret
+from ..dependencies.webhook_secret import verify_webhook_secret
 
 router = APIRouter(tags=["telegram"])
 

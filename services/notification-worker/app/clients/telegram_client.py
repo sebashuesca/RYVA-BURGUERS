@@ -1,12 +1,15 @@
 """Adaptador Telegram Bot API (sendMessage) del puerto NotificationSender."""
 
 from dataclasses import dataclass
+import logging
 import os
 from typing import Any, Protocol
 
 import httpx
 
 from .notification_sender import SendResult
+
+logger = logging.getLogger("ryva.notifications.telegram")
 
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
@@ -39,7 +42,7 @@ def retry_after_seconds(response: httpx.Response) -> float:
         try:
             return max(0.0, float(header))
         except ValueError:
-            pass
+            logger.warning("Retry-After no numérico (%r); se usa el cuerpo de la respuesta", header[:32])
     try:
         return max(0.0, float(response.json()["parameters"]["retry_after"]))
     except (ValueError, KeyError, TypeError):
@@ -64,7 +67,9 @@ class TelegramBotSender:
         except httpx.HTTPError as exc:
             return SendResult(False, True, f"Network error: {type(exc).__name__}: {exc}")
         except Exception as exc:  # noqa: BLE001 - cualquier fallo inesperado queda como FAILED
-            return SendResult(False, False, f"Unexpected error: {type(exc).__name__}: {exc}")
+            detail = self.redact(f"Unexpected error: {type(exc).__name__}: {exc}")
+            logger.error("Fallo inesperado enviando a Telegram: %s", detail)
+            return SendResult(False, False, detail)
 
         code = response.status_code
         if code == 200:

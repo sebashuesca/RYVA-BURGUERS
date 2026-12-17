@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 import os
 import uuid
 from argon2 import PasswordHasher, Type
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
@@ -26,9 +26,8 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
     """Verifica una contraseña en texto plano contra su hash Argon2id."""
     try:
         return bool(_hasher.verify(password_hash, plain_password))
-    except VerifyMismatchError:
-        return False
-    except Exception:
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        # Contraseña incorrecta o hash ilegible: credenciales inválidas, sin filtrar el motivo.
         return False
 
 

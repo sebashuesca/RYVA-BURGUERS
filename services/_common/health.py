@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
+import logging
 import os
 from fastapi import FastAPI, status
 from fastapi.responses import JSONResponse
@@ -8,6 +9,8 @@ import redis
 
 from .http_errors import register_domain_error_handlers
 from .logging_config import configure_logging
+
+logger = logging.getLogger("ryva.health")
 
 
 def _check_mariadb() -> bool:
@@ -83,12 +86,14 @@ def create_service_app(
         redis_ok = False
         try:
             db_ok = _check_mariadb()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Health: MariaDB no disponible (%s)", type(exc).__name__)
             db_ok = False
 
         try:
             redis_ok = _check_redis()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Health: Redis no disponible (%s)", type(exc).__name__)
             redis_ok = False
 
         overall_ok = db_ok and redis_ok
