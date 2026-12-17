@@ -4,6 +4,8 @@ from fastapi.responses import JSONResponse
 import pymysql
 import redis
 
+from .http_errors import register_domain_error_handlers
+
 
 def _check_mariadb() -> bool:
     """Verify MariaDB connectivity with environment-provided credentials."""
@@ -58,6 +60,8 @@ def create_service_app(service_name: str, description: str, root_path: str = "")
         description=description,
         root_path=root_path,
     )
+
+    register_domain_error_handlers(app)
 
     @app.get("/")
     def root() -> dict[str, str]:

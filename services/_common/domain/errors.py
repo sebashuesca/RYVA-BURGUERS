@@ -1,0 +1,33 @@
+"""Errores de dominio. La capa HTTP los traduce (ver `_common.http_errors`)."""
+
+
+class DomainError(Exception):
+    """Base de todos los errores de negocio. `code` es estable y apto para clientes."""
+
+    code = "domain_error"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class NotFoundError(DomainError):
+    code = "not_found"
+
+
+class TransferP0Violation(DomainError):
+    """Regla P0: un pago TRANSFER no confirmado no puede llevar el pedido a cocina."""
+
+    code = "transfer_requires_admin"
+
+
+class InvalidTransitionError(DomainError):
+    code = "invalid_transition"
+
+
+class PaymentStateConflict(DomainError):
+    code = "payment_state_conflict"
+
+
+class InvalidCommandError(DomainError):
+    code = "invalid_command"
