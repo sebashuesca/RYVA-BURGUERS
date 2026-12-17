@@ -14,6 +14,14 @@ EXCEPT_CLAUSE = re.compile(r"^(?P<indent>\s*)except\b(?P<what>[^:]*):(?P<inline>
 HANDLED = re.compile(r"\blogger\.\w+\(|\braise\b")
 
 
+# Monolitos desarmados que no pueden volver, ni como wrapper de compatibilidad.
+FORBIDDEN_MODULES = ("_common/order_service.py",)
+
+
+def check_forbidden_modules(services_root: Path) -> list[str]:
+    return [f"{rel} no debe existir (monolito desarmado)" for rel in FORBIDDEN_MODULES if (services_root / rel).exists()]
+
+
 def _rel(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 

@@ -9,7 +9,7 @@ from _common.auth import get_optional_user
 from _common.db import get_db
 from _common.domain.errors import NotFoundError
 from _common.models import User
-from _common.order_service import create_order_tx
+from _common.use_cases.create_order import create_order as create_order_uc
 from _common.repositories.order_repository import load_order_by_idempotency, load_order_full
 from _common.schemas import OrderCreateIn, OrderOut, PaymentOut
 from _common.use_cases.order_transitions import declare_transfer_payment
@@ -37,7 +37,7 @@ def create_order(
 ) -> OrderOut:
     """Crea el pedido en PENDING y encola ORDER_CREATED en el outbox. Nunca va directo a cocina."""
     _ensure_pos_origin_is_staff(payload, user)
-    order, created = create_order_tx(db, payload, actor_user_id=user.id if user else None)
+    order, created = create_order_uc(db, payload, actor_user_id=user.id if user else None)
     if not created:
         response.status_code = status.HTTP_200_OK
     return OrderOut.model_validate(order)

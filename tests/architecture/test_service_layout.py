@@ -11,6 +11,7 @@ from tests.support.architecture_rules import (
     FILE_MAX_LINES,
     check_exception_handling,
     check_file_sizes,
+    check_forbidden_modules,
     check_main_only_wires,
     check_routers_have_no_sql,
     check_services_are_http_free,
@@ -39,6 +40,10 @@ def test_no_python_module_exceeds_size_limit():
 
 def test_exceptions_are_never_swallowed():
     assert check_exception_handling(SERVICES_DIR) == []
+
+
+def test_dismantled_monoliths_do_not_come_back():
+    assert check_forbidden_modules(SERVICES_DIR) == []
 
 
 # --- Las guardas detectan violaciones fabricadas ------------------------------------------
@@ -115,3 +120,10 @@ def test_exception_guard_detects_swallowed_and_unlogged_errors(tmp_path):
         "bad.py:11 captura Exception sin logger ni raise",
         "bad.py:15 silencia la excepción (`pass`)",
     ]
+
+
+def test_forbidden_module_guard_detects_resurrected_order_service(tmp_path):
+    assert check_forbidden_modules(tmp_path) == []
+    _write(tmp_path / "_common/order_service.py", "from .use_cases.create_order import *  # wrapper\n")
+
+    assert check_forbidden_modules(tmp_path) == ["_common/order_service.py no debe existir (monolito desarmado)"]

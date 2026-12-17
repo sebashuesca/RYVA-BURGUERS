@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from _common.auth import require_roles
 from _common.db import get_db
 from _common.models import User
-from _common.order_service import create_order_tx
+from _common.use_cases.create_order import create_order as create_order_uc
 from _common.schemas import OrderCreateIn, OrderOut
 from _common.use_cases.order_transitions import accept_order
 
@@ -25,9 +25,9 @@ def create_pos_order(
     db: Session = Depends(get_db),
     staff_user: User = Depends(require_staff),
 ) -> OrderOut:
-    """Pedido del portal privado: entra directo en ACCEPTED y se publica a cocina."""
+    """Pedido del portal privado: CASH/LOCAL_CARD directo a cocina; TRANSFER espera al ADMIN."""
     pos_payload = payload.model_copy(update={"origen": "POS"})
-    order, created = create_order_tx(db, pos_payload, actor_user_id=staff_user.id, direct_pos=True)
+    order, created = create_order_uc(db, pos_payload, actor_user_id=staff_user.id, direct_pos=True)
     if not created:
         response.status_code = status.HTTP_200_OK
     return OrderOut.model_validate(order)

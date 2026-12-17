@@ -5,8 +5,9 @@ from sqlalchemy.orm import Session
 from _common.db import get_db
 from _common.health import create_service_app
 from _common.models import Category
-from _common.order_service import list_public_catalog
 from _common.schemas import CatalogCategoryOut, CatalogProductOut, CategoryOut
+
+from .services.menu_service import build_menu
 
 app = create_service_app(
     service_name="catalog",
@@ -17,7 +18,7 @@ app = create_service_app(
 
 @app.get("/menu", response_model=list[CatalogCategoryOut])
 def get_menu(db: Session = Depends(get_db)) -> list[CatalogCategoryOut]:
-    return list_public_catalog(db)
+    return build_menu(db)
 
 
 @app.get("/categories", response_model=list[CategoryOut])
@@ -32,7 +33,7 @@ def get_categories(db: Session = Depends(get_db)) -> list[CategoryOut]:
 
 @app.get("/products", response_model=list[CatalogProductOut])
 def get_products(db: Session = Depends(get_db)) -> list[CatalogProductOut]:
-    categories = list_public_catalog(db)
+    categories = build_menu(db)
     products: list[CatalogProductOut] = []
     for cat in categories:
         products.extend(cat.products)
