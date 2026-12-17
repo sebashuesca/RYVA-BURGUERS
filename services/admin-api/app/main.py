@@ -22,6 +22,8 @@ from _common.models import (
     User,
     utcnow,
 )
+from _common.domain.order_states import validate_order_transition
+from _common.messaging.kitchen_publisher import safe_publish_kitchen_order
 from _common.schemas import (
     CategoryCreateIn,
     CategoryOut,
@@ -426,17 +428,20 @@ def confirm_payment(
         )
 
     order = db.scalar(
-        select(Order).where(Order.id == payment.order_id).with_for_update()
+        select(Order).options(selectinload(Order.items)).where(Order.id == payment.order_id).with_for_update()
     )
     if not order:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pedido no encontrado")
+
+    target_status = payload.target_order_status if payload and payload.target_order_status else "ACCEPTED"
+    if order.estado == "PENDING":
+        validate_order_transition(order.estado, target_status)
 
     now = utcnow()
     payment.estado = "CONFIRMED"
     payment.confirmado_por = admin_user.id
     payment.confirmado_en = now
 
-    target_status = payload.target_order_status if payload and payload.target_order_status else "ACCEPTED"
     if order.estado in ("PENDING", "ACCEPTED") and order.estado != target_status:
         prev_status = order.estado
         order.estado = target_status
@@ -452,6 +457,8 @@ def confirm_payment(
 
     db.commit()
     db.refresh(payment)
+    if order.estado == "ACCEPTED":
+        safe_publish_kitchen_order(order)
     return PaymentOut.model_validate(payment)
 
 
@@ -484,6 +491,7 @@ def reject_payment(
     payment.confirmado_en = now
 
     if order.estado in ("PENDING", "ACCEPTED"):
+        validate_order_transition(order.estado, "REJECTED")
         prev_status = order.estado
         order.estado = "REJECTED"
         db.add(

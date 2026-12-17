@@ -27,13 +27,32 @@ from _common.db import Base, get_db  # noqa: E402
 
 
 def _load_service_app(service_folder: str):
-    """Carga app.main de un microservicio evitando colisiones del paquete 'app' en sys.modules."""
+    """Carga app.main de un microservicio como paquete aislado para evitar colisiones en sys.modules."""
     service_root = SERVICES_DIR / service_folder
-    main_file = service_root / "app" / "main.py"
-    module_name = f"ryva_test_{service_folder.replace('-', '_')}_main"
-    spec = importlib.util.spec_from_file_location(module_name, main_file)
+    pkg_dir = service_root / "app"
+    pkg_name = f"ryva_test_{service_folder.replace('-', '_')}_app"
+    if pkg_name not in sys.modules:
+        pkg_spec = importlib.util.spec_from_file_location(
+            pkg_name,
+            pkg_dir / "__init__.py" if (pkg_dir / "__init__.py").exists() else None,
+            submodule_search_locations=[str(pkg_dir)],
+        )
+        if pkg_spec is None:
+            import types
+
+            pkg_mod = types.ModuleType(pkg_name)
+            pkg_mod.__path__ = [str(pkg_dir)]
+            sys.modules[pkg_name] = pkg_mod
+        else:
+            pkg_mod = importlib.util.module_from_spec(pkg_spec)
+            pkg_mod.__path__ = [str(pkg_dir)]
+            sys.modules[pkg_name] = pkg_mod
+
+    mod_name = f"{pkg_name}.main"
+    spec = importlib.util.spec_from_file_location(mod_name, pkg_dir / "main.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
     spec.loader.exec_module(module)
     return module.app
 
@@ -82,8 +101,9 @@ def apps(test_engine):
     catalog_app = _load_service_app("catalog")
     orders_app = _load_service_app("orders")
     admin_app = _load_service_app("admin-api")
+    notifications_app = _load_service_app("notification-worker")
 
-    for svc_app in (identity_app, catalog_app, orders_app, admin_app):
+    for svc_app in (identity_app, catalog_app, orders_app, admin_app, notifications_app):
         svc_app.dependency_overrides[get_db] = _override_get_db
 
     return {
@@ -91,4 +111,5 @@ def apps(test_engine):
         "catalog": TestClient(catalog_app),
         "orders": TestClient(orders_app),
         "admin": TestClient(admin_app),
+        "notifications": TestClient(notifications_app),
     }

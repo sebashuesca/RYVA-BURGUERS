@@ -2,12 +2,14 @@ import uuid
 from fastapi import Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
-from _common.auth import get_optional_user
+from _common.auth import get_optional_user, require_roles
 from _common.db import get_db
 from _common.health import create_service_app
 from _common.models import User
 from _common.order_service import create_order_tx, load_order_by_idempotency, load_order_full
-from _common.schemas import OrderCreateIn, OrderOut
+from _common.schemas import OrderCreateIn, OrderOut, PaymentOut
+from _common.use_cases.order_transitions import accept_order as accept_order_uc
+from _common.use_cases.order_transitions import declare_transfer_payment as declare_transfer_payment_uc
 
 app = create_service_app(
     service_name="orders",
@@ -39,6 +41,45 @@ def create_order(
     order, created = create_order_tx(db, payload, actor_user_id=user.id if user else None)
     if not created:
         response.status_code = status.HTTP_200_OK
+    return OrderOut.model_validate(order)
+
+
+@app.post("/pos", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
+@app.post("/orders/pos", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
+def create_pos_order(
+    payload: OrderCreateIn,
+    response: Response,
+    db: Session = Depends(get_db),
+    staff_user: User = Depends(require_roles("ADMIN", "CASHIER")),
+) -> OrderOut:
+    """Flujo B (/posprivate): crea pedido POS directo en estado ACCEPTED hacia cocina."""
+    pos_payload = payload.model_copy(update={"origen": "POS"})
+    order, created = create_order_tx(
+        db, pos_payload, actor_user_id=staff_user.id, direct_pos=True
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return OrderOut.model_validate(order)
+
+
+@app.post("/orders/{order_id}/payment/declare", response_model=PaymentOut)
+def declare_transfer_payment(
+    order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> PaymentOut:
+    """Marca un pago TRANSFER como DECLARED sin cambiar el pedido a ACCEPTED (Regla P0)."""
+    payment = declare_transfer_payment_uc(db, order_id)
+    return PaymentOut.model_validate(payment)
+
+
+@app.post("/orders/{order_id}/accept", response_model=OrderOut)
+def accept_order(
+    order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    staff_user: User = Depends(require_roles("ADMIN", "CASHIER")),
+) -> OrderOut:
+    """Acepta pedidos CASH/LOCAL_CARD manualmente; bloquea TRANSFER no confirmado (Regla P0)."""
+    order = accept_order_uc(db, order_id, actor_user_id=staff_user.id)
     return OrderOut.model_validate(order)
 
 

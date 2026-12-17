@@ -19,6 +19,8 @@ from .models import (
     ProductModifierGroup,
     utcnow,
 )
+from .messaging.kitchen_publisher import safe_publish_kitchen_order
+from .repositories.order_repository import load_order_by_idempotency, load_order_full
 from .schemas import (
     CatalogCategoryOut,
     CatalogModifierGroupOut,
@@ -86,28 +88,12 @@ def list_public_catalog(db: Session) -> list[CatalogCategoryOut]:
     ]
 
 
-def load_order_full(db: Session, order_id: uuid.UUID) -> Order | None:
-    return db.scalar(
-        select(Order)
-        .options(
-            selectinload(Order.items).selectinload(OrderItem.modifiers),
-            selectinload(Order.payments),
-            selectinload(Order.status_history),
-        )
-        .where(Order.id == order_id)
-    )
-
-
-def load_order_by_idempotency(db: Session, idempotency_key: str) -> Order | None:
-    return db.scalar(
-        select(Order)
-        .options(
-            selectinload(Order.items).selectinload(OrderItem.modifiers),
-            selectinload(Order.payments),
-            selectinload(Order.status_history),
-        )
-        .where(Order.idempotency_key == idempotency_key)
-    )
+__all__ = [
+    "create_order_tx",
+    "list_public_catalog",
+    "load_order_by_idempotency",
+    "load_order_full",
+]
 
 
 def _merge_modifier_ids(item_in) -> list[uuid.UUID]:
@@ -124,6 +110,7 @@ def create_order_tx(
     db: Session,
     payload: OrderCreateIn,
     actor_user_id: uuid.UUID | None = None,
+    direct_pos: bool = False,
 ) -> tuple[Order, bool]:
     """
     Crea un pedido completo en una sola transacción:
@@ -131,7 +118,9 @@ def create_order_tx(
     - Validación `minimo <= seleccionados <= maximo` por grupo de modificadores
     - Recálculo estricto de precios y snapshots desde MariaDB
     - Persistencia atómica en ORDERS, ORDER_ITEMS, ORDER_ITEM_MODIFIERS, PAYMENTS,
-      ORDER_STATUS_HISTORY y OUTBOX_EVENTS.
+      ORDER_STATUS_HISTORY y OUTBOX_EVENTS (solo flujo WEB).
+    - Si `direct_pos=True` (Flujo B /posprivate), persiste directo en ACCEPTED,
+      omite aprobación de Telegram y publica la comanda en Redis Pub/Sub de cocina.
     Retorna `(order, created_now)`.
     """
     existing = load_order_by_idempotency(db, payload.idempotency_key)
@@ -207,10 +196,11 @@ def create_order_tx(
     order_total = order_total.quantize(Decimal("0.01"))
     now = utcnow()
 
+    initial_status = "ACCEPTED" if direct_pos else "PENDING"
     order = Order(
         user_id=actor_user_id,
-        origen=payload.origen,
-        estado="PENDING",
+        origen="POS" if direct_pos else payload.origen,
+        estado=initial_status,
         total=order_total,
         tiempo_estimado=payload.tiempo_estimado,
         idempotency_key=payload.idempotency_key,
@@ -239,37 +229,41 @@ def create_order_tx(
                 )
             )
 
+    payment_status = "CONFIRMED" if (direct_pos and payload.payment_method in ("CASH", "LOCAL_CARD")) else "PENDING"
     db.add(
         Payment(
             order_id=order.id,
             metodo=payload.payment_method,
-            estado="PENDING",
+            estado=payment_status,
             monto=order_total,
+            confirmado_por=actor_user_id if payment_status == "CONFIRMED" else None,
+            confirmado_en=now if payment_status == "CONFIRMED" else None,
         )
     )
     db.add(
         OrderStatusHistory(
             order_id=order.id,
             estado_anterior=None,
-            estado_nuevo="PENDING",
+            estado_nuevo=initial_status,
             actor_id=actor_user_id,
             fecha=now,
         )
     )
-    db.add(
-        OutboxEvent(
-            order_id=order.id,
-            evento="ORDER_CREATED",
-            payload={
-                "order_id": str(order.id),
-                "origen": order.origen,
-                "estado": order.estado,
-                "total": str(order_total),
-                "payment_method": payload.payment_method,
-            },
-            procesado_en=None,
+    if not direct_pos:
+        db.add(
+            OutboxEvent(
+                order_id=order.id,
+                evento="ORDER_CREATED",
+                payload={
+                    "order_id": str(order.id),
+                    "origen": order.origen,
+                    "estado": order.estado,
+                    "total": str(order_total),
+                    "payment_method": payload.payment_method,
+                },
+                procesado_en=None,
+            )
         )
-    )
 
     try:
         db.commit()
@@ -282,4 +276,7 @@ def create_order_tx(
 
     loaded = load_order_full(db, order.id)
     assert loaded is not None
+    if direct_pos:
+        # Solo el flujo POS autenticado entra directo a cocina; el web espera aprobación.
+        safe_publish_kitchen_order(loaded)
     return loaded, True
