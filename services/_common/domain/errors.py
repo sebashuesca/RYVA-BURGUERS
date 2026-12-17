@@ -39,6 +39,12 @@ class AuthenticationError(DomainError):
     code = "invalid_credentials"
 
 
+class PasswordChangeRequired(DomainError):
+    """El usuario debe rotar su contraseña antes de cualquier operación."""
+
+    code = "password_change_required"
+
+
 class ConflictError(DomainError):
     """Conflicto de unicidad o integridad referencial (duplicados, entidades en uso)."""
 

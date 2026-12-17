@@ -1,34 +1,16 @@
-"""Adaptador HTTP de autenticación: dependencias FastAPI (Bearer JWT + RBAC) y hashing Argon2id."""
+"""Adaptador HTTP de autenticación: dependencias FastAPI (Bearer JWT, RBAC y rotación obligatoria)."""
 
-from argon2 import PasswordHasher, Type
-from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from .db import get_db
+from .domain.errors import PasswordChangeRequired
 from .models import User
 from .repositories.user_repository import get_active_user_by_id
 from .security.tokens import read_user_id
 
-_hasher = PasswordHasher(type=Type.ID)
 _bearer = HTTPBearer(auto_error=False)
-
-
-def hash_password(plain_password: str) -> str:
-    """Genera un hash Argon2id seguro para la contraseña del usuario."""
-    if not plain_password or len(plain_password) < 8:
-        raise ValueError("La contraseña debe tener al menos 8 caracteres")
-    return _hasher.hash(plain_password)
-
-
-def verify_password(plain_password: str, password_hash: str) -> bool:
-    """Verifica una contraseña en texto plano contra su hash Argon2id."""
-    try:
-        return bool(_hasher.verify(password_hash, plain_password))
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
-        # Contraseña incorrecta o hash ilegible: credenciales inválidas, sin filtrar el motivo.
-        return False
 
 
 def _resolve_user_from_token(token: str, db: Session) -> User | None:
@@ -36,11 +18,24 @@ def _resolve_user_from_token(token: str, db: Session) -> User | None:
     return get_active_user_by_id(db, user_id) if user_id else None
 
 
-def get_current_user(
+PASSWORD_CHANGE_REQUIRED = "Debes cambiar tu contraseña antes de continuar"
+
+
+def _ensure_password_rotated(user: User) -> User:
+    if user.must_change_password:
+        # Se lee de BD en cada request: el bloqueo aplica a todos los servicios y cae al rotar.
+        raise PasswordChangeRequired(PASSWORD_CHANGE_REQUIRED)
+    return user
+
+
+def get_current_user_pending_ok(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> User:
-    """Exige un JWT válido en Authorization: Bearer <token>; retorna 401 si falta o es inválido."""
+    """
+    JWT válido aunque la rotación esté pendiente. SOLO para completar la rotación
+    (`POST /password/change`) y para `GET /me` en su forma mínima.
+    """
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -53,6 +48,11 @@ def get_current_user(
             detail="Token inválido o usuario inactivo",
         )
     return user
+
+
+def get_current_user(user: User = Depends(get_current_user_pending_ok)) -> User:
+    """Exige JWT válido (401) y contraseña ya rotada (403 `password_change_required`)."""
+    return _ensure_password_rotated(user)
 
 
 def get_optional_user(
@@ -73,7 +73,8 @@ def get_optional_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token inválido o usuario inactivo",
         )
-    return user
+    # Un token pendiente de rotación nunca se degrada a anónimo: se bloquea igual.
+    return _ensure_password_rotated(user)
 
 
 def require_roles(*allowed_roles: str):

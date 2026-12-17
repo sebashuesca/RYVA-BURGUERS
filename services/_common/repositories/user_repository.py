@@ -20,3 +20,13 @@ def get_active_user_by_email(db: Session, correo: str) -> User | None:
 
 def get_active_user_by_id(db: Session, user_id: uuid.UUID) -> User | None:
     return db.scalar(select(User).options(joinedload(User.role)).where(User.id == user_id, User.activo.is_(True)))
+
+
+def get_active_user_for_update(db: Session, user_id: uuid.UUID) -> User | None:
+    """Bloquea la fila (SELECT ... FOR UPDATE) para cambiar credenciales sin carreras."""
+    return db.scalar(
+        select(User)
+        .options(joinedload(User.role))
+        .where(User.id == user_id, User.activo.is_(True))
+        .with_for_update()
+    )

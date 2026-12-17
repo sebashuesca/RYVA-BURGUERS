@@ -1,10 +1,17 @@
-"""Idempotent demo catalog and base roles seeder for RYVA BURGERS."""
+"""
+Seeder idempotente de roles base y catálogo demo de RYVA BURGERS (bloqueado en production).
 
+    python backend/scripts/seed_demo.py                         # roles + catálogo
+    python backend/scripts/seed_demo.py --dev-users             # + cuentas dev nuevas (credenciales una vez)
+    python backend/scripts/seed_demo.py --reset-dev-passwords   # regenera las contraseñas dev
+"""
+
+import argparse
 from decimal import Decimal
 import os
 from pathlib import Path
-import secrets
 import sys
+from typing import TextIO
 
 # Asegura resolución de `_common` tanto desde raíz del repo como dentro de /app
 _HERE = Path(__file__).resolve()
@@ -17,7 +24,6 @@ for _candidate in (str(_REPO_ROOT), str(_SERVICES_DIR)):
 from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from _common.auth import hash_password  # noqa: E402
 from _common.db import SessionLocal  # noqa: E402
 from _common.models import (  # noqa: E402
     Category,
@@ -26,8 +32,10 @@ from _common.models import (  # noqa: E402
     Product,
     ProductModifierGroup,
     Role,
-    User,
 )
+
+from backend.scripts.credentials_output import print_credentials  # noqa: E402
+from backend.scripts.dev_accounts import issue_dev_credentials  # noqa: E402
 
 BASE_ROLES = ("ADMIN", "CASHIER", "KITCHEN")
 
@@ -141,7 +149,7 @@ def ensure_not_production() -> None:
         raise RuntimeError("seed_demo está bloqueado cuando ENVIRONMENT=production")
 
 
-def seed_demo_data(db: Session, seed_dev_users: bool = False) -> dict[str, int]:
+def seed_demo_data(db: Session) -> dict[str, int]:
     """Inserta de forma idempotente roles base y catálogo demo de RYVA Burgers."""
     ensure_not_production()
 
@@ -223,27 +231,6 @@ def seed_demo_data(db: Session, seed_dev_users: bool = False) -> dict[str, int]:
             if not link:
                 db.add(ProductModifierGroup(product_id=product.id, group_id=grp.id))
 
-    if seed_dev_users:
-        dev_accounts = [
-            ("ADMIN", "Admin Dev", "admin.dev@ryva-burgers.com"),
-            ("CASHIER", "Caja Dev", "caja.dev@ryva-burgers.com"),
-            ("KITCHEN", "Cocina Dev", "cocina.dev@ryva-burgers.com"),
-        ]
-        for role_name, display_name, email in dev_accounts:
-            existing_user = db.scalar(select(User).where(User.correo == email))
-            if not existing_user:
-                ephemeral_password = secrets.token_urlsafe(24)
-                db.add(
-                    User(
-                        role_id=roles_map[role_name].id,
-                        nombre=display_name,
-                        correo=email,
-                        password_hash=hash_password(ephemeral_password),
-                        activo=True,
-                        must_change_password=True,
-                    )
-                )
-
     db.commit()
 
     return {
@@ -255,12 +242,29 @@ def seed_demo_data(db: Session, seed_dev_users: bool = False) -> dict[str, int]:
     }
 
 
-def main() -> None:
-    seed_users_flag = os.getenv("SEED_DEV_USERS", "").strip().lower() in {"1", "true", "yes"}
-    with SessionLocal() as db:
-        counts = seed_demo_data(db, seed_dev_users=seed_users_flag)
-    print(f"seed_demo completado: {counts}")
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Siembra roles y catálogo demo (bloqueado en production).")
+    parser.add_argument("--dev-users", action="store_true", help="crea las cuentas dev que falten e imprime sus credenciales una vez")
+    parser.add_argument("--reset-dev-passwords", action="store_true", help="regenera e imprime las contraseñas de las cuentas dev")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None, *, session_factory=None, out: TextIO | None = None) -> int:
+    args = _parse_args(argv)
+    ensure_not_production()  # antes de abrir sesión: en production no se toca nada
+    out = out or sys.stdout
+    env_flag = os.getenv("SEED_DEV_USERS", "").strip().lower() in {"1", "true", "yes"}
+    with (session_factory or SessionLocal)() as db:
+        counts = seed_demo_data(db)
+        credentials = (
+            issue_dev_credentials(db, reset=args.reset_dev_passwords)
+            if args.dev_users or args.reset_dev_passwords or env_flag
+            else []
+        )
+    print(f"seed_demo completado: {counts}", file=out)
+    print_credentials(credentials, out)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

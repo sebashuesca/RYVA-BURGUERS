@@ -10,6 +10,7 @@ from .domain.errors import (
     InvalidCommandError,
     InvalidTransitionError,
     NotFoundError,
+    PasswordChangeRequired,
     PaymentStateConflict,
     TransferP0Violation,
 )
@@ -22,6 +23,7 @@ DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     InvalidCommandError: status.HTTP_422_UNPROCESSABLE_ENTITY,
     ConflictError: status.HTTP_409_CONFLICT,
     AuthenticationError: status.HTTP_401_UNAUTHORIZED,
+    PasswordChangeRequired: status.HTTP_403_FORBIDDEN,
 }
 
 

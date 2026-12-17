@@ -7,30 +7,36 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from _common.auth import hash_password
 from _common.models import Modifier, Product, Role, User
+from _common.security.passwords import hash_password
 
 
-def create_user_and_login(
-    db_session: Session, identity_client: TestClient, role_name: str
+def create_user(
+    db_session: Session, role_name: str, *, must_change_password: bool = False
 ) -> tuple[User, str]:
+    """Crea un usuario activo con contraseña efímera. Por defecto ya rotado (personal operativo)."""
     role = db_session.scalar(select(Role).where(Role.nombre == role_name))
     assert role is not None, f"Rol {role_name} no sembrado"
     ephemeral_secret = secrets.token_urlsafe(20)
-    email = f"{role_name.lower()}.{uuid.uuid4().hex[:8]}@ryva-burgers.com"
     user = User(
         role_id=role.id,
         nombre=f"Test {role_name}",
-        correo=email,
+        correo=f"{role_name.lower()}.{uuid.uuid4().hex[:8]}@ryva-burgers.com",
         password_hash=hash_password(ephemeral_secret),
         activo=True,
-        must_change_password=True,
+        must_change_password=must_change_password,
     )
     db_session.add(user)
     db_session.commit()
     db_session.refresh(user)
+    return user, ephemeral_secret
 
-    resp = identity_client.post("/login", json={"correo": email, "password": ephemeral_secret})
+
+def create_user_and_login(
+    db_session: Session, identity_client: TestClient, role_name: str, *, must_change_password: bool = False
+) -> tuple[User, str]:
+    user, ephemeral_secret = create_user(db_session, role_name, must_change_password=must_change_password)
+    resp = identity_client.post("/login", json={"correo": user.correo, "password": ephemeral_secret})
     assert resp.status_code == 200, resp.text
     return user, resp.json()["access_token"]
 

@@ -6,7 +6,7 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from _common.auth import hash_password
+from _common.security.passwords import hash_password
 from _common.models import Category, Product, Role, User
 from tests.support.factories import auth_header
 

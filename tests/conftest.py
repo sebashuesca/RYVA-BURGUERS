@@ -148,6 +148,14 @@ def notification_module(apps):
 
 
 @pytest.fixture()
+def identity_module(apps):
+    """Importa un submódulo del servicio identity cargado como paquete aislado."""
+    import importlib
+
+    return lambda dotted: importlib.import_module(f"ryva_test_identity_app.{dotted}")
+
+
+@pytest.fixture()
 def kitchen_module(apps):
     """Importa un submódulo del servicio kitchen cargado como paquete aislado."""
     import importlib

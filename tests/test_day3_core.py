@@ -4,7 +4,7 @@ import uuid
 import pytest
 from sqlalchemy import func, select
 
-from _common.auth import hash_password
+from _common.security.passwords import hash_password
 from _common.models import (
     Category,
     Modifier,
@@ -60,7 +60,7 @@ def _create_user_and_login(db_session, identity_client, role_name: str, email: s
         correo=email,
         password_hash=hash_password(ephemeral_secret),
         activo=True,
-        must_change_password=True,
+        must_change_password=False,  # personal ya rotado (Día 6: la rotación pendiente bloquea)
     )
     db_session.add(user)
     db_session.commit()

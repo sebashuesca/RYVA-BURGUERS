@@ -4,7 +4,7 @@ import uuid
 
 from sqlalchemy.orm import Session
 
-from _common.auth import hash_password
+from _common.security.passwords import hash_password
 from _common.domain.errors import NotFoundError
 from _common.models import Role, User
 
