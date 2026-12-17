@@ -4,7 +4,9 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 import json
 import logging
+import math
 import threading
+import time
 from typing import Any
 
 logger = logging.getLogger("ryva.kitchen.broadcaster")
@@ -60,21 +62,52 @@ def format_sse(event: dict[str, Any]) -> str:
     return f"event: ticket\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
+REVOKED_EVENT = "event: revoked\ndata: {}\n\n"
+
+
+async def _authorization_holds(still_authorized: Callable[[], Awaitable[bool]]) -> bool:
+    try:
+        return await still_authorized()
+    except Exception as exc:
+        # Fail-open: una caída momentánea de la BD no tumba todas las pantallas de cocina.
+        logger.warning("No se pudo revalidar la sesión del stream KDS (%s); se reintenta", type(exc).__name__)
+        return True
+
+
 async def sse_events(
     broadcaster: TicketBroadcaster,
     is_disconnected: Callable[[], Awaitable[bool]],
     heartbeat_seconds: float = 15.0,
+    *,
+    still_authorized: Callable[[], Awaitable[bool]] | None = None,
+    revalidate_seconds: float = 60.0,
 ) -> AsyncIterator[str]:
-    """Stream SSE: un evento por cambio de cocina y un comentario `: ping` en los silencios."""
+    """
+    Stream SSE: un evento por cambio de cocina y un comentario `: ping` en los silencios.
+    Con `still_authorized`, revalida la sesión cada `revalidate_seconds` (fluyan eventos o no)
+    y, si fue revocada, emite `event: revoked` y termina.
+    """
     queue = broadcaster.subscribe()
+    now = time.monotonic
+    next_ping = now() + heartbeat_seconds
+    next_check = now() + revalidate_seconds if still_authorized is not None else math.inf
     try:
         yield ": conectado\n\n"
         while not await is_disconnected():
+            if now() >= next_check:
+                if not await _authorization_holds(still_authorized):
+                    yield REVOKED_EVENT
+                    return
+                next_check = now() + revalidate_seconds
             try:
-                event = await asyncio.wait_for(queue.get(), timeout=heartbeat_seconds)
+                timeout = max(0.0, min(next_ping, next_check) - now())
+                event = await asyncio.wait_for(queue.get(), timeout=timeout)
             except asyncio.TimeoutError:
-                yield ": ping\n\n"
+                if now() >= next_ping:
+                    yield ": ping\n\n"
+                    next_ping = now() + heartbeat_seconds
                 continue
             yield format_sse(event)
+            next_ping = now() + heartbeat_seconds
     finally:
         broadcaster.unsubscribe(queue)

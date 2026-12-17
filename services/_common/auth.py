@@ -13,7 +13,8 @@ from .security.tokens import read_token_claims
 _bearer = HTTPBearer(auto_error=False)
 
 
-def _resolve_user_from_token(token: str, db: Session) -> User | None:
+def resolve_user_from_token(token: str, db: Session) -> User | None:
+    """Usuario activo dueño del token, o None si el token no vale o fue revocado (versión distinta)."""
     claims = read_token_claims(token)
     if claims is None:
         return None
@@ -47,7 +48,7 @@ def get_current_user_pending_ok(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Autenticación requerida",
         )
-    user = _resolve_user_from_token(credentials.credentials, db)
+    user = resolve_user_from_token(credentials.credentials, db)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -73,7 +74,7 @@ def get_optional_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Esquema de autorización inválido",
         )
-    user = _resolve_user_from_token(credentials.credentials, db)
+    user = resolve_user_from_token(credentials.credentials, db)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -81,6 +82,13 @@ def get_optional_user(
         )
     # Un token pendiente de rotación nunca se degrada a anónimo: se bloquea igual.
     return _ensure_password_rotated(user)
+
+
+def get_bearer_token(credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> str | None:
+    """Token Bearer crudo de la request (p. ej. para revalidar un stream largo). No lo valida."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        return None
+    return credentials.credentials
 
 
 def require_roles(*allowed_roles: str):
