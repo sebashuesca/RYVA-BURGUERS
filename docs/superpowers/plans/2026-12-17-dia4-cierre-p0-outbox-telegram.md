@@ -42,6 +42,16 @@
 - 2 fallos por bug de la prueba: el primer `pubsub.get_message()` consume la confirmación de suscripción y devuelve `None` → helper `wait_for_message` en `tests/support/`.
 - 1 fallo real: `NOTIFICATION_ATTEMPTS.fecha` es `DATETIME` sin fracciones y `OUTBOX_EVENTS` se ordena por UUID (no FIFO) → migración a `DATETIME(6)` + `OUTBOX_EVENTS.creado_en` en Task 4.
 
+## Resultado del cierre (2026-12-17)
+
+- `docker compose --profile test run --rm tests` → 59 passed, 0 failed (estable en 4 corridas consecutivas).
+- Migración `5b2e7c1d9a40` verificada (upgrade → downgrade → upgrade en base temporal) y aplicada a `ryva_burgers`.
+- `docker compose up -d --build`: 9 contenedores healthy; `/api/{notifications,orders,admin}/health` = 200 vía nginx; webhook sin secret = 401.
+- Desviaciones frente al plan:
+  - Operador no autorizado con secret válido → `200 {"ok": false, "reason": "operator_not_authorized"}` (no 403), por la misma razón de reintentos de Telegram.
+  - Sin config de Telegram el outbox queda en pausa (eventos pendientes) en vez de marcarlos FAILED.
+  - `.dockerignore` raíz es lista negra (`.git`, `.env*`, caches): `admin-api` también construye desde la raíz.
+
 ## Diagnóstico (estado real a 2026-12-17)
 
 | Pieza | Archivos | Estado |

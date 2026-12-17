@@ -1,4 +1,9 @@
-# Contexto raíz: solo lo usa el runner de pruebas (tests/Dockerfile).
-# Se excluye todo salvo los requirements; el código se monta en tiempo de ejecución.
-*
-!services/requirements.base.txt
+# Contexto raíz (admin-api y runner de pruebas). Nunca enviar secretos ni basura al daemon.
+.git
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+docs
