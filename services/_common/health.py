@@ -7,6 +7,7 @@ import pymysql
 import redis
 
 from .http_errors import register_domain_error_handlers
+from .logging_config import configure_logging
 
 
 def _check_mariadb() -> bool:
@@ -61,6 +62,7 @@ def create_service_app(
     lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
 ) -> FastAPI:
     """Create a FastAPI instance with standardized / and /health endpoints."""
+    configure_logging()
     app = FastAPI(
         title=f"RYVA BURGERS · {service_name}",
         version="0.1.0",

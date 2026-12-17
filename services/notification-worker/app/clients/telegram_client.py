@@ -1,10 +1,14 @@
-"""Cliente HTTP mínimo de Telegram Bot API (sendMessage). Toda la config sale del entorno."""
+"""Adaptador Telegram Bot API (sendMessage) del puerto NotificationSender."""
 
 from dataclasses import dataclass
 import os
 from typing import Any, Protocol
 
 import httpx
+
+from .notification_sender import SendResult
+
+RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 
 class HttpPoster(Protocol):
@@ -28,18 +32,52 @@ class TelegramConfig:
         return cls(base_url=base_url, bot_token=bot_token, admin_chat_id=admin_chat_id)
 
 
-class TelegramClient:
-    def __init__(self, config: TelegramConfig, http: HttpPoster) -> None:
-        self._config = config
-        self._http = http
+def retry_after_seconds(response: httpx.Response) -> float:
+    """Lee `Retry-After` (cabecera) o `parameters.retry_after` (cuerpo) de un 429."""
+    header = response.headers.get("Retry-After")
+    if header:
+        try:
+            return max(0.0, float(header))
+        except ValueError:
+            pass
+    try:
+        return max(0.0, float(response.json()["parameters"]["retry_after"]))
+    except (ValueError, KeyError, TypeError):
+        return 0.0
 
-    def send_message(self, text: str, reply_markup: dict[str, Any] | None = None) -> httpx.Response:
+
+class TelegramBotSender:
+    channel = "TELEGRAM"
+
+    def __init__(self, config: TelegramConfig, http: HttpPoster | None = None) -> None:
+        self._config = config
+        self._owns_http = http is None
+        self._http: HttpPoster = http if http is not None else httpx.Client(timeout=5.0)
+
+    def send(self, text: str, reply_markup: dict[str, Any] | None) -> SendResult:
         body: dict[str, Any] = {"chat_id": self._config.admin_chat_id, "text": text}
         if reply_markup is not None:
             body["reply_markup"] = reply_markup
         url = f"{self._config.base_url}/bot{self._config.bot_token}/sendMessage"
-        return self._http.post(url, json=body)
+        try:
+            response = self._http.post(url, json=body)
+        except httpx.HTTPError as exc:
+            return SendResult(False, True, f"Network error: {type(exc).__name__}: {exc}")
+        except Exception as exc:  # noqa: BLE001 - cualquier fallo inesperado queda como FAILED
+            return SendResult(False, False, f"Unexpected error: {type(exc).__name__}: {exc}")
+
+        code = response.status_code
+        if code == 200:
+            return SendResult(True, False, "HTTP 200 OK")
+        if code in RETRYABLE_STATUS_CODES:
+            retry_after = retry_after_seconds(response) if code == 429 else 0.0
+            return SendResult(False, True, f"HTTP {code}", retry_after)
+        return SendResult(False, False, f"HTTP {code}; non-retryable")
 
     def redact(self, text: str) -> str:
         """Elimina el token del bot de cualquier texto antes de persistirlo o loguearlo."""
         return text.replace(self._config.bot_token, "[REDACTED]")
+
+    def close(self) -> None:
+        if self._owns_http and isinstance(self._http, httpx.Client):
+            self._http.close()

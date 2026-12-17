@@ -17,6 +17,7 @@ from tests.support.telegram_simulator import QueuedResponse, TelegramBotSimulato
 @pytest.fixture()
 def telegram_env(monkeypatch):
     token = f"sim-{secrets.token_urlsafe(12)}"
+    monkeypatch.setenv("NOTIFICATION_MODE", "telegram")
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", token)
     monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", "777000111")
     return token
@@ -130,7 +131,9 @@ def test_events_are_delivered_fifo(new_session, apps, seeded, outbox, simulator)
     assert sent_prefixes == [order_id[:8] for order_id in created]
 
 
-def test_commits_per_event_so_a_crash_never_resends_previous_ones(new_session, apps, seeded, outbox, telegram_env):
+def test_commits_per_event_so_a_crash_never_resends_previous_ones(
+    new_session, apps, seeded, outbox, telegram_env, notification_module
+):
     product, termino = seeded
     first = create_web_order(apps["orders"], product, termino, "CASH")
     second = create_web_order(apps["orders"], product, termino, "CASH")
@@ -146,8 +149,10 @@ def test_commits_per_event_so_a_crash_never_resends_previous_ones(new_session, a
             raise RuntimeError("boom inesperado")
 
     flaky = _FlakyHttp()
+    telegram = notification_module("clients.telegram_client")
+    sender = telegram.TelegramBotSender(telegram.TelegramConfig.from_env(), http=flaky)
     with new_session() as session:
-        outbox.process_outbox_batch(session, http_client=flaky, base_backoff=0.01)
+        outbox.process_outbox_batch(session, sender=sender, base_backoff=0.01)
 
     _, first_attempts = _event_and_attempts(new_session, first["id"])
     second_event, second_attempts = _event_and_attempts(new_session, second["id"])
@@ -157,13 +162,14 @@ def test_commits_per_event_so_a_crash_never_resends_previous_ones(new_session, a
     assert second_event.procesado_en is not None
 
     with new_session() as session:
-        assert outbox.process_outbox_batch(session, http_client=flaky) == 0
+        assert outbox.process_outbox_batch(session, sender=sender) == 0
     assert flaky.calls == 2
 
 
 def test_missing_config_leaves_events_pending(new_session, apps, seeded, outbox, monkeypatch):
     product, termino = seeded
     order = create_web_order(apps["orders"], product, termino, "CASH")
+    monkeypatch.setenv("NOTIFICATION_MODE", "telegram")
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
 
     with new_session() as session:
