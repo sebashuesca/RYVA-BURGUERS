@@ -19,6 +19,24 @@ HANDLED = re.compile(r"\blogger\.\w+\(|\braise\b")
 FORBIDDEN_MODULES = ("_common/order_service.py",)
 
 
+PORT_EXPANSION = "${PORT:-8000}"
+HARDCODED_PORT = re.compile(r"--port[\s\"',]+8000\b")
+
+
+def check_dockerfiles_honor_port(services_root: Path) -> list[str]:
+    """Cloud Run inyecta $PORT: el CMD de cada imagen debe leerlo (con 8000 por defecto)."""
+    violations: list[str] = []
+    for dockerfile in sorted(services_root.glob("*/Dockerfile")):
+        name = dockerfile.parent.name
+        cmd_lines = [ln for ln in dockerfile.read_text(encoding="utf-8").splitlines() if ln.startswith("CMD")]
+        cmd = " ".join(cmd_lines)
+        if PORT_EXPANSION not in cmd:
+            violations.append(f"{name}/Dockerfile: el CMD no usa {PORT_EXPANSION}")
+        if HARDCODED_PORT.search(cmd):
+            violations.append(f"{name}/Dockerfile: el CMD fija --port 8000")
+    return violations
+
+
 def check_forbidden_modules(services_root: Path) -> list[str]:
     return [f"{rel} no debe existir (monolito desarmado)" for rel in FORBIDDEN_MODULES if (services_root / rel).exists()]
 

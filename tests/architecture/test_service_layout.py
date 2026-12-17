@@ -11,6 +11,7 @@ from tests.support.architecture_rules import (
     FILE_MAX_LINES,
     check_app_repositories_are_http_free,
     check_common_http_allowlist,
+    check_dockerfiles_honor_port,
     check_exception_handling,
     check_file_sizes,
     check_forbidden_modules,
@@ -69,6 +70,22 @@ def test_no_python_module_exceeds_size_limit(root):
 @pytest.mark.parametrize("root", [SERVICES_DIR, SCRIPTS_DIR], ids=["services", "backend-scripts"])
 def test_exceptions_are_never_swallowed(root):
     assert check_exception_handling(root) == []
+
+
+def test_every_service_dockerfile_honors_port():
+    found = sorted(p.parent.name for p in SERVICES_DIR.glob("*/Dockerfile"))
+    assert found == sorted(LAYERED_SERVICES), "cada servicio debe tener su Dockerfile"
+    assert check_dockerfiles_honor_port(SERVICES_DIR) == []
+
+
+def test_port_guard_detects_hardcoded_cmd(tmp_path):
+    _write(tmp_path / "bad/Dockerfile", 'CMD ["uvicorn", "app.main:app", "--port", "8000"]\n')
+    _write(tmp_path / "good/Dockerfile", 'CMD ["sh", "-c", "exec uvicorn app.main:app --port ${PORT:-8000}"]\n')
+
+    assert check_dockerfiles_honor_port(tmp_path) == [
+        "bad/Dockerfile: el CMD no usa ${PORT:-8000}",
+        "bad/Dockerfile: el CMD fija --port 8000",
+    ]
 
 
 def test_dismantled_monoliths_do_not_come_back():
