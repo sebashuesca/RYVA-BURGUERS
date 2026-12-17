@@ -16,6 +16,10 @@ env/
 .coverage
 htmlcov/
 
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
 # Certificates & Keys
 *.pem
 *.key

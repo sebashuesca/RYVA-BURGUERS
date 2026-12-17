@@ -249,6 +249,14 @@ services:
     networks:
       - ryva_internal
 
+  # Pruebas del frontend (tsc + vitest): `docker compose --profile test run --rm frontend-tests`.
+  frontend-tests:
+    profiles: ["test"]
+    build:
+      context: ./frontend
+      target: test
+    network_mode: none
+
 networks:
   ryva_internal:
     driver: bridge
