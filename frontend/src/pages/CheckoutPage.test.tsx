@@ -60,6 +60,27 @@ describe("CheckoutPage", () => {
     expect(trackingStore.get("o-7")).toBe("t-7");
   });
 
+  it('after a 422 there is no "Reintentar envío", the cart is kept and a new submit uses a new key', async () => {
+    sessionStorage.setItem(CART_KEY, JSON.stringify({ lines: [line] }));
+    const fetchMock = queueFetch(
+      jsonResponse(422, { detail: "Producto no disponible", code: "invalid_command" }),
+      jsonResponse(201, created("o-2", "t-2")),
+    );
+    renderCheckout();
+    fireEvent.click(screen.getByRole("button", { name: /confirmar pedido/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Revisa tu pedido");
+    expect(screen.queryByRole("button", { name: /reintentar envío/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/2 × Clásica/)).toBeInTheDocument();
+
+    const submit = screen.getByRole("button", { name: /confirmar pedido/i });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(await screen.findByText("seguimiento")).toBeInTheDocument();
+    const keyOf = (call: number) =>
+      JSON.parse(String((fetchMock.mock.calls[call][1] as RequestInit).body)).idempotency_key as string;
+    expect(keyOf(1)).not.toBe(keyOf(0));
+  });
+
   it("empty cart without pending order points back to the menu", () => {
     renderCheckout();
     expect(screen.getByRole("link", { name: /volver al menú/i })).toBeInTheDocument();

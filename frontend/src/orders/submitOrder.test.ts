@@ -75,6 +75,39 @@ describe("submitOrder", () => {
     expect(d.create).toHaveBeenCalledTimes(1);
   });
 
+  it("422 clears the pending key", async () => {
+    const d = deps(async () => {
+      throw new ApiError(422, "invalid_command", "producto no disponible");
+    });
+    await expect(submitOrder(items, "CASH", d)).rejects.toMatchObject({ status: 422 });
+    expect(loadPendingOrder()).toBeNull();
+  });
+
+  it("409 clears the pending key", async () => {
+    const d = deps(async () => {
+      throw new ApiError(409, "conflict", "clave usada con otro pedido");
+    });
+    await expect(submitOrder(items, "CASH", d)).rejects.toMatchObject({ status: 409 });
+    expect(loadPendingOrder()).toBeNull();
+  });
+
+  it("429 keeps the pending key", async () => {
+    const d = deps(async () => {
+      throw new ApiError(429, "too_many_attempts", "espera");
+    });
+    await expect(submitOrder(items, "CASH", d)).rejects.toMatchObject({ status: 429 });
+    expect(loadPendingOrder()?.key).toBe("key-1-0000000000000000");
+  });
+
+  it("a 4xx on resume clears the pending key", async () => {
+    sessionStorage.setItem(PENDING_ORDER_KEY, JSON.stringify({ key: "pendiente-0000000000", items, paymentMethod: "CASH" }));
+    const d = deps(async () => {
+      throw new ApiError(422, "invalid_command", "producto no disponible");
+    });
+    await expect(resumePendingOrder(d)).rejects.toMatchObject({ status: 422 });
+    expect(loadPendingOrder()).toBeNull();
+  });
+
   it("200 retry replaces stored token", async () => {
     trackingStore.save("o-1", "t-old");
     const d = deps(async () => created("o-1", "t-new"));

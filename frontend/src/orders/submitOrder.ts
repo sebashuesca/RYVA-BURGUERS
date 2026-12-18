@@ -6,7 +6,7 @@
 
 import { ApiError } from "../api/errors";
 import { createOrder, type PaymentMethod } from "../api/orders";
-import { retryTransient } from "../api/retry";
+import { isWorthResuming, retryTransient } from "../api/retry";
 import type { OrderItemCreateIn } from "../cart/cartModel";
 import { trackingStore } from "./trackingStore";
 
@@ -41,16 +41,23 @@ async function send(pending: PendingOrder, deps: SubmitDeps): Promise<SubmittedO
   const create = deps.create ?? createOrder;
   sessionStorage.setItem(PENDING_ORDER_KEY, JSON.stringify(pending));
 
-  const order = await retryTransient(
-    () =>
-      create({
-        origen: "WEB",
-        payment_method: pending.paymentMethod,
-        idempotency_key: pending.key,
-        items: pending.items,
-      }),
-    deps.sleep,
-  );
+  let order: Awaited<ReturnType<typeof createOrder>>;
+  try {
+    order = await retryTransient(
+      () =>
+        create({
+          origen: "WEB",
+          payment_method: pending.paymentMethod,
+          idempotency_key: pending.key,
+          items: pending.items,
+        }),
+      deps.sleep,
+    );
+  } catch (err) {
+    // Un 4xx definitivo (422, 409...) no se arregla reintentando con la misma clave.
+    if (!isWorthResuming(err)) clearPendingOrder();
+    throw err;
+  }
   if (!order.tracking_token) throw new ApiError(500, "unknown", "El servidor no devolvió el token de seguimiento");
   trackingStore.save(order.id, order.tracking_token);
   clearPendingOrder();

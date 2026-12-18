@@ -12,6 +12,11 @@ export function isTransient(err: unknown): boolean {
   return err instanceof ApiError && (err.code === "network" || err.status >= 500);
 }
 
+/** ¿Merece la pena conservar la clave para reintentar más tarde? Sí ante fallos transitorios, 408 y 429. */
+export function isWorthResuming(err: unknown): boolean {
+  return isTransient(err) || (err instanceof ApiError && (err.status === 408 || err.status === 429));
+}
+
 /** Un intento y hasta `delays.length` reintentos. `fn` debe reusar la misma clave de idempotencia. */
 export async function retryTransient<T>(
   fn: () => Promise<T>,
