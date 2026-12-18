@@ -10,7 +10,7 @@ export type AuthContextValue = {
   session: Session | null;
   login(correo: string, password: string): Promise<Session>;
   changePassword(current: string, next: string): Promise<Session>;
-  logout(): void;
+  logout(token?: string): void;
   authedFetch: typeof apiFetch;
 };
 
@@ -35,7 +35,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(next);
   }, []);
 
-  const logout = useCallback(() => store(null), [store]);
+  /** Sin `token` cierra siempre; con `token`, solo si sigue siendo el vigente (un 401 tardío no tumba otra sesión). */
+  const logout = useCallback(
+    (token?: string) => {
+      if (token !== undefined && sessionRef.current?.token !== token) return;
+      store(null);
+    },
+    [store],
+  );
 
   const login = useCallback(
     async (correo: string, password: string) => {
@@ -65,25 +72,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const authedFetch = useCallback(
     async <T,>(path: string, opts: ApiFetchOptions = {}): Promise<T> => {
-      const active = sessionRef.current;
+      const usedToken = opts.token ?? sessionRef.current?.token;
       try {
         return await apiFetch<T>(path, {
           ...opts,
-          token: opts.token ?? active?.token,
+          token: usedToken,
           onUnauthorized: () => {
             opts.onUnauthorized?.();
-            store(null);
+            if (usedToken !== undefined) logout(usedToken);
           },
         });
       } catch (err) {
         const current = sessionRef.current;
-        if (err instanceof ApiError && err.code === "password_change_required" && current) {
+        if (err instanceof ApiError && err.code === "password_change_required" && current && current.token === usedToken) {
           store({ ...current, mustChangePassword: true });
         }
         throw err;
       }
     },
-    [store],
+    [store, logout],
   ) as typeof apiFetch;
 
   const value = useMemo<AuthContextValue>(

@@ -36,7 +36,7 @@ export function KdsPage() {
       token,
       signal: controller.signal,
       onTicket: (event) => setTickets((current) => applyTicketEvent(current, event)),
-      onRevoked: logout,
+      onRevoked: () => logout(token),
       onStatus: (next) => {
         setStatus(next);
         if (next === "connected") void resync();

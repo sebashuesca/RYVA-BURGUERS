@@ -63,6 +63,16 @@ async function sellOne(method: RegExp) {
   fireEvent.click(screen.getByRole("button", { name: /enviar pedido/i }));
 }
 
+describe("StaffNav", () => {
+  it("Salir closes the session", async () => {
+    routeFetch({ "GET /api/catalog/menu": () => jsonResponse(200, menu) });
+    renderApp("/staff/pos", "CASHIER");
+    fireEvent.click(await screen.findByRole("button", { name: /salir/i }));
+    expect(await screen.findByRole("heading", { name: /acceso del personal/i })).toBeInTheDocument();
+    expect(sessionStorage.getItem("ryva.session")).toBeNull();
+  });
+});
+
 describe("POS", () => {
   it("POS CASH shows sent to kitchen", async () => {
     const fetchMock = routeFetch({

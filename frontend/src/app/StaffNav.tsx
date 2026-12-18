@@ -22,7 +22,7 @@ export function StaffNav() {
         </NavLink>
       ))}{" "}
       <span>{session.nombre}</span>{" "}
-      <button type="button" onClick={logout}>
+      <button type="button" onClick={() => logout()}>
         Salir
       </button>
     </nav>
