@@ -2,7 +2,7 @@
 
 Stack dockerizado: gateway nginx, 6 microservicios FastAPI, un SPA React (servicio `web`), MariaDB 11.4 y Redis 7 en una red Docker interna. Solo nginx publica un puerto (`127.0.0.1:${NGINX_PORT:-8080}`) y sirve el SPA y la API en el **mismo origen**.
 
-Estado: Día 8 del sprint 01. Backend listo para Cloud Run (IP real tras el balanceador, `$PORT`, migraciones verificadas en MySQL 8, stream del KDS revalidado), frontend completo (cliente público, login de personal, POS, KDS y bandeja ADMIN) y kit de despliegue en `deploy/gcp/` (sin ejecutar).
+Estado: Día 9 del sprint 01. Backend listo para Cloud Run (IP real tras el balanceador, `$PORT`, migraciones verificadas en MySQL 8.0.46, stream del KDS revalidado con timeout), frontend completo (cliente público, login de personal, POS, KDS y bandeja ADMIN) con sesión y checkout resistentes a respuestas tardías o perdidas, y kit de despliegue en `deploy/gcp/` con preflight (sin ejecutar). Checkpoint: `docs/superpowers/plans/dia9-contexto.md`.
 
 ## Servicios
 
