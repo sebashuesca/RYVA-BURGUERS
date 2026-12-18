@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Despliega RYVA BURGERS en Cloud Run detrás de un balanceador HTTPS externo.
 
@@ -138,13 +138,43 @@ function Deploy-Service {
     Invoke-Step 'gcloud' $a
 }
 
+# Con -Execute no se arranca nada si algún parámetro sigue con su valor de ejemplo (<...>).
+function Assert-DeployInputs {
+    if (-not $Execute -or $WhatIfPreference) { return }
+    $inputs = [ordered]@{
+        SqlPrivateIp        = $SqlPrivateIp
+        RedisHost           = $RedisHost
+        TelegramAdminChatId = $TelegramAdminChatId
+        AdminEmail          = $AdminEmail   # el job ryva-bootstrap-admin se crea siempre
+    }
+    if (-not $SkipLoadBalancer) { $inputs['Domain'] = $Domain }
+    $missing = @($inputs.Keys | Where-Object { $inputs[$_] -match '^<.+>$' })
+    if ($missing.Count -gt 0) {
+        throw "Faltan valores reales para: -$($missing -join ', -'). No se ejecutó ningún comando."
+    }
+}
+
+# Antes de construir nada: cada secreto montado con --set-secrets debe existir en Secret Manager.
+# `versions describe` solo lee metadatos; nunca imprime el valor.
+function Test-SecretsExist {
+    foreach ($ref in ($CommonSecrets + $TelegramSecrets)) {
+        $name = $ref.Split('=', 2)[1].Split(':')[0]
+        Invoke-Step 'gcloud' @('secrets', 'versions', 'describe', 'latest', '--secret', $name, '--project', $ProjectId)
+    }
+}
+
 $Where = @('--project', $ProjectId, '--region', $Region)
 $JobCommon = $Where + @('--service-account', $SaEmail, '--network', $Network, '--subnet', $Subnet,
     '--vpc-egress', 'private-ranges-only', '--set-env-vars', (Get-EnvVars 'admin-api'),
     '--set-secrets', ($CommonSecrets -join ','), '--max-retries', '0', '--task-timeout', '600s')
 
+Assert-DeployInputs
+
 Push-Location $RepoRoot
 try {
+    Write-Host '== 0. Preflight: secretos en Secret Manager'
+    Test-SecretsExist
+
     if (-not $SkipBuild) {
         Write-Host '== 1. Imágenes en Artifact Registry'
         Invoke-Step 'gcloud' @('auth', 'configure-docker', "$Region-docker.pkg.dev", '--quiet')

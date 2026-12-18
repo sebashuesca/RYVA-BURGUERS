@@ -82,8 +82,14 @@ Read-Host -AsSecureString "valor" | ForEach-Object {
 .\deploy\gcp\deploy.ps1 ... -Execute                                           # ejecuta
 ```
 
+Con `-Execute`, el script se niega a arrancar (sin ejecutar ningún comando) si algún
+parámetro sigue con su valor de ejemplo `<...>`: `-SqlPrivateIp`, `-RedisHost`,
+`-TelegramAdminChatId`, `-AdminEmail` y, si no se pasa `-SkipLoadBalancer`, `-Domain`.
+
 Orden que sigue el script:
 
+0. Preflight: `gcloud secrets versions describe latest` para los 6 secretos (solo metadatos).
+   Si falta uno, se detiene antes de construir nada.
 1. Construye y sube las 7 imágenes (`-SkipBuild` para omitirlo).
 2. Job `ryva-migrate` (imagen `admin-api`, `alembic upgrade head`) y **espera** a que termine:
    ningún servicio se despliega con el esquema viejo.
@@ -99,6 +105,19 @@ Después: apunta el DNS del dominio a la IP `ryva-ip` y espera a que el certific
 `ACTIVE`. Registra el webhook de Telegram en
 `https://<dominio>/api/notifications/webhook/telegram` con `setWebhook`, pasando como
 `secret_token` el mismo valor guardado en `ryva-telegram-webhook-secret`.
+
+## Primer despliegue: lista de comprobación
+
+1. Recursos de §1 creados (VPC, Cloud SQL `MYSQL_8_0_46` con IP privada, Memorystore con AUTH).
+2. Los 6 secretos de §2 creados en Secret Manager.
+3. La cuenta de servicio `ryva-run` tiene `roles/secretmanager.secretAccessor` (y nada más).
+4. `deploy.ps1` **sin** `-Execute` (equivale a `-WhatIf`) con los valores reales: revisa cada
+   comando impreso, en especial `--ingress internal-and-cloud-load-balancing` y `--set-secrets`.
+5. Aprobación explícita del responsable del proyecto (crear recursos cuesta dinero).
+6. `deploy.ps1 ... -Execute`: preflight → imágenes → job `ryva-migrate` → servicios → balanceador.
+7. `deploy.ps1 ... -SkipBuild -SkipLoadBalancer -RunBootstrapAdmin -Execute` para crear el primer
+   ADMIN; lee la contraseña de un solo uso en el log del job y rótala enseguida.
+8. Haz las comprobaciones de la sección final, incluida la de la IP del cliente.
 
 ## Redespliegue
 
@@ -116,3 +135,11 @@ se detiene y los servicios siguen en la versión anterior.
 - Los `*.run.app` de cada servicio responden `404`/`403` desde Internet (ingreso restringido).
 - Login con 6 contraseñas erróneas desde la misma IP → `429` con `Retry-After`; desde otra IP
   sigue permitido (prueba de que se usa la IP del cliente y no la del balanceador).
+- Repite los 6 intentos enviando cada vez un `X-Forwarded-For: 203.0.113.<n>` distinto y
+  falsificado → igualmente `429`: identity toma la entrada que añade el balanceador
+  (`CLIENT_IP_HEADER=x-forwarded-for`, `TRUSTED_PROXY_HOPS=2`, contando desde la derecha) e
+  ignora la que pone el cliente. Si **no** se bloquea, revisa esas dos variables antes de
+  abrir el servicio al público.
+- `TRUSTED_PROXY_CIDRS=0.0.0.0/0,::/0` solo es válido mientras el ingreso de `ryva-identity`
+  sea `internal-and-cloud-load-balancing`: compruébalo con
+  `gcloud run services describe ryva-identity --region $R --format "value(metadata.annotations)"`.
