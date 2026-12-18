@@ -43,8 +43,13 @@ gcloud compute networks create ryva-vpc --subnet-mode custom --project $P
 gcloud compute networks subnets create ryva-run --network ryva-vpc --range 10.10.0.0/24 --region $R --project $P
 ```
 
-- **Cloud SQL** MySQL 8 con IP privada en `ryva-vpc` (acceso a servicios privados), base
-  `ryva_burgers` y usuario `ryva_app`. Anota la IP privada (`-SqlPrivateIp`).
+- **Cloud SQL** MySQL `8.0.46` (`--database-version=MYSQL_8_0_46`) con IP privada en `ryva-vpc`
+  (acceso a servicios privados), base `ryva_burgers` y usuario `ryva_app`. Anota la IP privada
+  (`-SqlPrivateIp`). Es el mismo parche con el que `scripts/check_mysql8_migrations.ps1` verifica
+  las migraciones (`docker-compose.yml`, servicio `mysql8`): si Cloud SQL no lo ofrece, elige el
+  parche 8.0 más cercano y cambia los dos sitios a la vez.
+  - **Deuda:** MySQL 8.0 está fuera de soporte desde abril de 2026 (Cloud SQL lo mantiene con
+    soporte extendido de pago). Migrar a 8.4 LTS es una decisión pendiente.
 - **Memorystore** Redis 7 en `ryva-vpc` con AUTH activado. Anota el host (`-RedisHost`); la
   cadena AUTH se guarda como secreto `ryva-redis-password`.
 - **Cuenta de servicio** `ryva-run` con `roles/secretmanager.secretAccessor` (y nada más).

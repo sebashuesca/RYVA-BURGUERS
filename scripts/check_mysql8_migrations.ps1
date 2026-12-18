@@ -1,6 +1,6 @@
 # Verifica que las migraciones Alembic funcionan en MySQL 8 (paridad con Cloud SQL).
 # Uso (desde la raiz del repo): powershell -File scripts/check_mysql8_migrations.ps1
-# Levanta un mysql:8.0 efimero (perfil mysqlcheck), corre upgrade -> downgrade -> upgrade -> check
+# Levanta un MySQL 8.0 efimero con el parche fijado en docker-compose.yml (perfil mysqlcheck), corre upgrade -> downgrade -> upgrade -> check
 # con la imagen admin-api y lo elimina siempre. No toca MariaDB ni los servicios de desarrollo.
 # Las credenciales vienen de .env (via compose); la URL la arma _common/db.py desde
 # MARIADB_HOST / MYSQL_DATABASE, asi no hay que codificar caracteres especiales de la clave.
