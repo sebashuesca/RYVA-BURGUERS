@@ -26,7 +26,7 @@ Vite 6 + React 18 + TypeScript estricto. Capas: `src/api/` (único lugar con `fe
 | Ruta | Quién | Qué hace |
 |---|---|---|
 | `/` | público | Menú por categorías (`orden`), modificadores con mínimo/máximo, carrito con total orientativo |
-| `/checkout` | público | Pedido web idempotente (`crypto.randomUUID()`); si se pierde la respuesta reintenta con la misma clave (1 s, 2 s, 4 s) y, tras recargar, ofrece «Reintentar envío» |
+| `/checkout` | público | Pedido web idempotente (`crypto.randomUUID()`); si se pierde la respuesta reintenta con la misma clave (1 s, 2 s, 4 s) y, tras recargar o reabrir la pestaña, ofrece «Reintentar envío» (la clave pendiente se guarda 24 h en `localStorage`; un `4xx` definitivo la descarta) |
 | `/pedido/:id` | público | Seguimiento con `X-Order-Token` cada 10 s hasta `DELIVERED`/`REJECTED`/`CANCELLED`; «Ya transferí» para `TRANSFER`; `404` = enlace caducado |
 | `/staff/login` | personal | Login con mensaje genérico y cuenta atrás ante `429` (`Retry-After`) |
 | `/staff/password` | personal | Rotación obligatoria (12–128, el servidor decide) |

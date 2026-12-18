@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CART_KEY, CartProvider } from "../cart/useCart";
 import { PENDING_ORDER_KEY } from "../orders/submitOrder";
 import { trackingStore } from "../orders/trackingStore";
@@ -79,6 +79,34 @@ describe("CheckoutPage", () => {
     const keyOf = (call: number) =>
       JSON.parse(String((fetchMock.mock.calls[call][1] as RequestInit).body)).idempotency_key as string;
     expect(keyOf(1)).not.toBe(keyOf(0));
+  });
+
+  it('pending from a previous tab shows "Reintentar envío" on mount', () => {
+    const items = [{ product_id: "p-1", cantidad: 1, modifier_ids: [] }];
+    localStorage.setItem(
+      PENDING_ORDER_KEY,
+      JSON.stringify({ key: "clave-pendiente-000002", items, paymentMethod: "CASH", createdAt: Date.now() }),
+    );
+    renderCheckout();
+    expect(screen.getByRole("button", { name: /reintentar envío/i })).toBeInTheDocument();
+  });
+
+  it("beforeunload is prevented only while sending", async () => {
+    sessionStorage.setItem(CART_KEY, JSON.stringify({ lines: [line] }));
+    let release: (response: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (release = resolve))));
+    renderCheckout();
+    const unload = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(unload()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /confirmar pedido/i }));
+    expect(unload()).toBe(true);
+    await act(async () => release(jsonResponse(201, created("o-3", "t-3"))));
+    expect(await screen.findByText("seguimiento")).toBeInTheDocument();
+    expect(unload()).toBe(false);
   });
 
   it("empty cart without pending order points back to the menu", () => {

@@ -1,6 +1,6 @@
 /** Checkout público: método de pago, envío idempotente y recuperación de un envío perdido. */
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "../api/errors";
 import type { PaymentMethod } from "../api/orders";
@@ -38,6 +38,17 @@ export function CheckoutPage() {
   const [pending, setPending] = useState(loadPendingOrder);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Mientras se envía, el navegador avisa antes de cerrar la pestaña (la clave pendiente queda guardada igualmente).
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
   async function run(action: () => Promise<SubmittedOrder>, clearsCart: boolean) {
     if (busy) return;

@@ -121,11 +121,10 @@ describe("submitOrder", () => {
       throw new ApiError(0, "network", "sin red");
     });
     await expect(submitOrder(items, "CASH", first)).rejects.toBeInstanceOf(ApiError);
-    const stored = sessionStorage.getItem(PENDING_ORDER_KEY);
+    expect(localStorage.getItem(PENDING_ORDER_KEY)).not.toBeNull();
 
-    // "Recarga": otra instancia de dependencias, la clave sigue en sessionStorage.
+    // "Recarga" o pestaña nueva: otra instancia de dependencias y sessionStorage vacío; la clave sigue en localStorage.
     sessionStorage.clear();
-    sessionStorage.setItem(PENDING_ORDER_KEY, stored!);
     const second = deps(async () => created("o-9", "t-9"));
     await resumePendingOrder(second);
     expect((second.create.mock.calls[0][0] as { idempotency_key: string }).idempotency_key).toBe(

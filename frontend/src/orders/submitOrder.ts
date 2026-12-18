@@ -8,12 +8,11 @@ import { ApiError } from "../api/errors";
 import { createOrder, type PaymentMethod } from "../api/orders";
 import { isWorthResuming, retryTransient } from "../api/retry";
 import type { OrderItemCreateIn } from "../cart/cartModel";
+import { clearPending, loadPending, savePending, type PendingOrder } from "./pendingStore";
 import { trackingStore } from "./trackingStore";
 
-export const PENDING_ORDER_KEY = "ryva.pendingOrder";
+export { PENDING_ORDER_KEY, type PendingOrder } from "./pendingStore";
 export { RETRY_DELAYS_MS } from "../api/retry";
-
-export type PendingOrder = { key: string; items: OrderItemCreateIn[]; paymentMethod: PaymentMethod };
 
 export type SubmitDeps = {
   create?: typeof createOrder;
@@ -24,22 +23,16 @@ export type SubmitDeps = {
 export type SubmittedOrder = { orderId: string; trackingToken: string };
 
 export function loadPendingOrder(): PendingOrder | null {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(PENDING_ORDER_KEY) ?? "null") as PendingOrder | null;
-    if (parsed && typeof parsed.key === "string" && Array.isArray(parsed.items) && parsed.paymentMethod) return parsed;
-  } catch {
-    // Valor corrupto: como si no hubiera pendiente.
-  }
-  return null;
+  return loadPending();
 }
 
 export function clearPendingOrder(): void {
-  sessionStorage.removeItem(PENDING_ORDER_KEY);
+  clearPending();
 }
 
 async function send(pending: PendingOrder, deps: SubmitDeps): Promise<SubmittedOrder> {
   const create = deps.create ?? createOrder;
-  sessionStorage.setItem(PENDING_ORDER_KEY, JSON.stringify(pending));
+  savePending(pending);
 
   let order: Awaited<ReturnType<typeof createOrder>>;
   try {
