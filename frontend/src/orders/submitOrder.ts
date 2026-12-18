@@ -47,8 +47,11 @@ async function send(pending: PendingOrder, deps: SubmitDeps): Promise<SubmittedO
       deps.sleep,
     );
   } catch (err) {
-    // Un 4xx definitivo (422, 409...) no se arregla reintentando con la misma clave.
-    if (!isWorthResuming(err)) clearPendingOrder();
+    // Solo un 4xx definitivo de la API (422, 409...) descarta la clave. Cualquier otro fallo
+    // (p. ej. un 2xx cuyo cuerpo se cortó) pudo crear el pedido: la clave se conserva.
+    if (err instanceof ApiError && err.status >= 400 && err.status < 500 && !isWorthResuming(err)) {
+      clearPendingOrder();
+    }
     throw err;
   }
   if (!order.tracking_token) throw new ApiError(500, "unknown", "El servidor no devolvió el token de seguimiento");

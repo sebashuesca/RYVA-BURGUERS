@@ -99,6 +99,14 @@ describe("submitOrder", () => {
     expect(loadPendingOrder()?.key).toBe("key-1-0000000000000000");
   });
 
+  it("a non-API failure (2xx body lost mid-read) keeps the pending key", async () => {
+    const d = deps(async () => {
+      throw new TypeError("body stream already read / connection reset");
+    });
+    await expect(submitOrder(items, "CASH", d)).rejects.toBeInstanceOf(TypeError);
+    expect(loadPendingOrder()?.key).toBe("key-1-0000000000000000");
+  });
+
   it("a 4xx on resume clears the pending key", async () => {
     sessionStorage.setItem(PENDING_ORDER_KEY, JSON.stringify({ key: "pendiente-0000000000", items, paymentMethod: "CASH" }));
     const d = deps(async () => {
