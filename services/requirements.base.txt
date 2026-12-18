@@ -7,6 +7,9 @@ alembic==1.14.0
 argon2-cffi==23.1.0
 PyJWT==2.10.1
 email-validator==2.2.0
-pytest==8.3.4
+# httpx: cliente de Telegram en notification-worker (y TestClient en las pruebas).
 httpx==0.28.1
+# cryptography: PyMySQL la necesita para autenticarse con caching_sha2_password / sha256_password,
+# el plugin por defecto de MySQL 8 y Cloud SQL. Todas las imágenes de servicio conectan a la BD.
 cryptography==44.0.0
+# Las herramientas de pruebas (pytest) viven en tests/requirements.txt, fuera de las imágenes.

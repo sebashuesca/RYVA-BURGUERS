@@ -5,8 +5,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /repo
 
-COPY services/requirements.base.txt /tmp/requirements.base.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.base.txt
+COPY services/requirements.base.txt /tmp/services/requirements.base.txt
+COPY tests/requirements.txt /tmp/tests/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/tests/requirements.txt
 
 # El código se monta en /repo en tiempo de ejecución (solo lectura).
 CMD ["pytest", "-q", "-p", "no:cacheprovider", "tests"]
