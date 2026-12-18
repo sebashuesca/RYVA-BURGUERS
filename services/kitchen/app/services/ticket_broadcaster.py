@@ -65,13 +65,13 @@ def format_sse(event: dict[str, Any]) -> str:
 REVOKED_EVENT = "event: revoked\ndata: {}\n\n"
 
 
-async def _authorization_holds(still_authorized: Callable[[], Awaitable[bool]]) -> bool:
+async def _check_authorization(still_authorized: Callable[[], Awaitable[bool]], timeout: float) -> bool | None:
+    """`True`/`False` según la sesión; `None` si no se pudo saber (error o más de `timeout` segundos)."""
     try:
-        return await still_authorized()
-    except Exception as exc:
-        # Fail-open: una caída momentánea de la BD no tumba todas las pantallas de cocina.
+        return await asyncio.wait_for(still_authorized(), timeout=timeout)
+    except Exception as exc:  # incluye asyncio.TimeoutError
         logger.warning("No se pudo revalidar la sesión del stream KDS (%s); se reintenta", type(exc).__name__)
-        return True
+        return None
 
 
 async def sse_events(
@@ -81,22 +81,32 @@ async def sse_events(
     *,
     still_authorized: Callable[[], Awaitable[bool]] | None = None,
     revalidate_seconds: float = 60.0,
+    revalidate_timeout: float = 5.0,
+    max_failed_checks: int = 3,
 ) -> AsyncIterator[str]:
     """
     Stream SSE: un evento por cambio de cocina y un comentario `: ping` en los silencios.
     Con `still_authorized`, revalida la sesión cada `revalidate_seconds` (fluyan eventos o no)
-    y, si fue revocada, emite `event: revoked` y termina.
+    y, si fue revocada, emite `event: revoked` y termina. Cada revalidación espera como mucho
+    `revalidate_timeout`; si falla, el stream sigue (fail-open), pero tras `max_failed_checks`
+    fallos seguidos termina sin `revoked`: el cliente reconecta y se autentica de nuevo.
     """
     queue = broadcaster.subscribe()
     now = time.monotonic
     next_ping = now() + heartbeat_seconds
     next_check = now() + revalidate_seconds if still_authorized is not None else math.inf
+    failed_checks = 0
     try:
         yield ": conectado\n\n"
         while not await is_disconnected():
             if now() >= next_check:
-                if not await _authorization_holds(still_authorized):
+                verdict = await _check_authorization(still_authorized, revalidate_timeout)
+                if verdict is False:
                     yield REVOKED_EVENT
+                    return
+                failed_checks = failed_checks + 1 if verdict is None else 0
+                if failed_checks >= max_failed_checks:
+                    logger.warning("Stream KDS cerrado tras %d revalidaciones fallidas seguidas", failed_checks)
                     return
                 next_check = now() + revalidate_seconds
             try:
