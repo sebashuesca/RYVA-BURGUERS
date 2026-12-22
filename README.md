@@ -68,11 +68,13 @@ cd frontend; npm ci; npm run dev
 docker compose --profile test run --rm tests pytest -q -p no:cacheprovider tests
 docker compose --profile test run --rm --build frontend-tests
 .\scripts\check_mysql8_migrations.ps1
+.\scripts\check_deploy_preflight.ps1
 ```
 
 - Backend: el runner usa la base `ryva_burgers_test` y la base lógica de Redis `1`, así que no toca los datos de desarrollo. Las guardas de `tests/architecture/` fallan si se rompe la separación por capas (sin SQL ni reglas de negocio en routers, `main.py` ≤ 40 líneas, ningún `.py` > 300 líneas, ni siquiera en `tests/`) o si un Dockerfile no respeta `$PORT`.
 - Frontend (perfil `test`): `tsc --noEmit` + Vitest sin red (`network_mode: none`).
 - MySQL 8 (perfil `mysqlcheck`): levanta un MySQL 8 efímero y corre `upgrade → downgrade → upgrade → alembic check` con la imagen `admin-api` (paridad con Cloud SQL).
+- Preflight del despliegue: corre `deploy.ps1 -Execute` contra `gcloud` y `docker` falsos y comprueba que se niega con parámetros vacíos o secretos no habilitados.
 
 ## Reglas de negocio y seguridad
 

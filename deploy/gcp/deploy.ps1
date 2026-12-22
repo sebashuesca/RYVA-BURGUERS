@@ -138,29 +138,45 @@ function Deploy-Service {
     Invoke-Step 'gcloud' $a
 }
 
-# Con -Execute no se arranca nada si algún parámetro sigue con su valor de ejemplo (<...>).
+# Con -Execute no se arranca nada si algún parámetro está vacío o sigue con su valor de ejemplo (<...>).
 function Assert-DeployInputs {
     if (-not $Execute -or $WhatIfPreference) { return }
     $inputs = [ordered]@{
+        ProjectId           = $ProjectId
+        Tag                 = $Tag
+        Region              = $Region
+        Repository          = $Repository
+        Network             = $Network
+        Subnet              = $Subnet
+        ServiceAccountName  = $ServiceAccountName
         SqlPrivateIp        = $SqlPrivateIp
         RedisHost           = $RedisHost
         TelegramAdminChatId = $TelegramAdminChatId
         AdminEmail          = $AdminEmail   # el job ryva-bootstrap-admin se crea siempre
+        AdminName           = $AdminName
     }
     if (-not $SkipLoadBalancer) { $inputs['Domain'] = $Domain }
-    $missing = @($inputs.Keys | Where-Object { $inputs[$_] -match '^<.+>$' })
+    $missing = @($inputs.Keys | Where-Object { [string]::IsNullOrWhiteSpace($inputs[$_]) -or $inputs[$_] -match '^<.+>$' })
     if ($missing.Count -gt 0) {
         throw "Faltan valores reales para: -$($missing -join ', -'). No se ejecutó ningún comando."
     }
 }
 
-# Antes de construir nada: cada secreto montado con --set-secrets debe existir en Secret Manager.
+# Antes de construir nada: la versión `latest` de cada secreto montado con --set-secrets debe existir y
+# estar ENABLED (`latest` es la más reciente, aunque esté deshabilitada o destruida).
 # `versions describe` solo lee metadatos; nunca imprime el valor.
 function Test-SecretsExist {
+    $bad = @()
     foreach ($ref in ($CommonSecrets + $TelegramSecrets)) {
         $name = $ref.Split('=', 2)[1].Split(':')[0]
-        Invoke-Step 'gcloud' @('secrets', 'versions', 'describe', 'latest', '--secret', $name, '--project', $ProjectId)
+        $describe = @('secrets', 'versions', 'describe', 'latest', '--secret', $name, '--project', $ProjectId, '--format', 'value(state)')
+        if (-not $Execute -or $WhatIfPreference) { Invoke-Step 'gcloud' $describe; continue }
+        Write-Host "> gcloud $($describe -join ' ')"
+        $state = "$(& gcloud @describe)".Trim()
+        if ($LASTEXITCODE -ne 0) { $state = 'NO ENCONTRADO' }
+        if ($state -ne 'ENABLED') { $bad += "$name ($state)" }
     }
+    if ($bad.Count -gt 0) { throw "Secretos sin versión latest habilitada: $($bad -join ', '). No se construyó ni desplegó nada." }
 }
 
 $Where = @('--project', $ProjectId, '--region', $Region)
