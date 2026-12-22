@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/errors";
 import type { OrderCreated } from "../api/orders";
 import type { OrderItemCreateIn } from "../cart/cartModel";
-import { clearPendingOrder, loadPendingOrder, PENDING_ORDER_KEY, resumePendingOrder, submitOrder } from "./submitOrder";
+import { PENDING_ORDER_KEY, PENDING_ORDER_PREFIX } from "./pendingStore";
+import { clearPendingOrder, loadPendingOrder, PendingGoneError, resumePendingOrder, submitOrder } from "./submitOrder";
 import { trackingStore } from "./trackingStore";
 
 const items: OrderItemCreateIn[] = [{ product_id: "p-1", cantidad: 2, modifier_ids: ["m-1"] }];
@@ -112,7 +113,7 @@ describe("submitOrder", () => {
     const d = deps(async () => {
       throw new ApiError(422, "invalid_command", "producto no disponible");
     });
-    await expect(resumePendingOrder(d)).rejects.toMatchObject({ status: 422 });
+    await expect(resumePendingOrder("pendiente-0000000000", d)).rejects.toMatchObject({ status: 422 });
     expect(loadPendingOrder()).toBeNull();
   });
 
@@ -129,12 +130,12 @@ describe("submitOrder", () => {
       throw new ApiError(0, "network", "sin red");
     });
     await expect(submitOrder(items, "CASH", first)).rejects.toBeInstanceOf(ApiError);
-    expect(localStorage.getItem(PENDING_ORDER_KEY)).not.toBeNull();
+    expect(localStorage.getItem(PENDING_ORDER_PREFIX + "key-1-0000000000000000")).not.toBeNull();
 
     // "Recarga" o pestaña nueva: otra instancia de dependencias y sessionStorage vacío; la clave sigue en localStorage.
     sessionStorage.clear();
     const second = deps(async () => created("o-9", "t-9"));
-    await resumePendingOrder(second);
+    await resumePendingOrder("key-1-0000000000000000", second);
     expect((second.create.mock.calls[0][0] as { idempotency_key: string }).idempotency_key).toBe(
       "key-1-0000000000000000",
     );
@@ -166,7 +167,29 @@ describe("submitOrder", () => {
 
   it("clearPendingOrder discards the pending key", () => {
     sessionStorage.setItem(PENDING_ORDER_KEY, JSON.stringify({ key: "k", items, paymentMethod: "CASH" }));
-    clearPendingOrder();
+    expect(loadPendingOrder()?.key).toBe("k");
+    clearPendingOrder("k");
     expect(loadPendingOrder()).toBeNull();
+  });
+
+  it("submitOrder with cart A reuses A's key even if B was stored later", async () => {
+    const failing = deps(async () => {
+      throw new ApiError(0, "network", "sin red");
+    });
+    const cartB = [{ ...items[0], cantidad: 5 }];
+    await expect(submitOrder(items, "CASH", failing)).rejects.toBeInstanceOf(ApiError);
+    await expect(submitOrder(cartB, "CASH", failing)).rejects.toBeInstanceOf(ApiError);
+    const d = deps(async () => created("o-a", "t-a"));
+    d.newKey = () => "nueva-clave-000000000";
+    await submitOrder(items, "CASH", d);
+    expect((d.create.mock.calls[0][0] as { idempotency_key: string }).idempotency_key).toBe("key-1-0000000000000000");
+    // El pendiente de B sigue intacto.
+    expect(loadPendingOrder()).toMatchObject({ key: "key-2-0000000000000000", items: cartB });
+  });
+
+  it("resuming a key that no longer exists sends nothing", async () => {
+    const d = deps(async () => created("o-1", "t-1"));
+    await expect(resumePendingOrder("no-existe-000000000", d)).rejects.toBeInstanceOf(PendingGoneError);
+    expect(d.create).not.toHaveBeenCalled();
   });
 });

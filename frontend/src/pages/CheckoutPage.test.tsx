@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { CART_KEY, CartProvider } from "../cart/useCart";
-import { PENDING_ORDER_KEY } from "../orders/submitOrder";
+import { PENDING_ORDER_KEY } from "../orders/pendingStore";
 import { trackingStore } from "../orders/trackingStore";
 import { jsonResponse, queueFetch } from "../test/fetchStubs";
 import { CheckoutPage } from "./CheckoutPage";

@@ -8,10 +8,10 @@ import { ApiError } from "../api/errors";
 import { createOrder, type PaymentMethod } from "../api/orders";
 import { isWorthResuming, retryTransient } from "../api/retry";
 import type { OrderItemCreateIn } from "../cart/cartModel";
-import { clearPending, loadPending, savePending, type PendingOrder } from "./pendingStore";
+import { webPending, type PendingOrder } from "./pendingStore";
 import { trackingStore } from "./trackingStore";
 
-export { PENDING_ORDER_KEY, type PendingOrder } from "./pendingStore";
+export type { PendingOrder } from "./pendingStore";
 export { RETRY_DELAYS_MS } from "../api/retry";
 
 export type SubmitDeps = {
@@ -22,17 +22,20 @@ export type SubmitDeps = {
 
 export type SubmittedOrder = { orderId: string; trackingToken: string };
 
+/** El envío pendiente ya no está guardado: otra pestaña lo completó o lo descartó (o caducó). */
+export class PendingGoneError extends Error {}
+
 export function loadPendingOrder(): PendingOrder | null {
-  return loadPending();
+  return webPending.load();
 }
 
-export function clearPendingOrder(): void {
-  clearPending();
+export function clearPendingOrder(key: string): void {
+  webPending.clear(key);
 }
 
 async function send(pending: PendingOrder, deps: SubmitDeps): Promise<SubmittedOrder> {
   const create = deps.create ?? createOrder;
-  savePending(pending);
+  webPending.save(pending);
 
   let order: Awaited<ReturnType<typeof createOrder>>;
   try {
@@ -50,13 +53,13 @@ async function send(pending: PendingOrder, deps: SubmitDeps): Promise<SubmittedO
     // Solo un 4xx definitivo de la API (422, 409...) descarta la clave. Cualquier otro fallo
     // (p. ej. un 2xx cuyo cuerpo se cortó) pudo crear el pedido: la clave se conserva.
     if (err instanceof ApiError && err.status >= 400 && err.status < 500 && !isWorthResuming(err)) {
-      clearPendingOrder();
+      clearPendingOrder(pending.key);
     }
     throw err;
   }
   if (!order.tracking_token) throw new ApiError(500, "unknown", "El servidor no devolvió el token de seguimiento");
   trackingStore.save(order.id, order.tracking_token);
-  clearPendingOrder();
+  clearPendingOrder(pending.key);
   return { orderId: order.id, trackingToken: order.tracking_token };
 }
 
@@ -66,18 +69,14 @@ export function submitOrder(
   paymentMethod: PaymentMethod,
   deps: SubmitDeps = {},
 ): Promise<SubmittedOrder> {
-  const previous = loadPendingOrder();
-  const same =
-    previous !== null &&
-    previous.paymentMethod === paymentMethod &&
-    JSON.stringify(previous.items) === JSON.stringify(items);
-  const key = same ? previous.key : (deps.newKey ?? (() => crypto.randomUUID()))();
+  const previous = webPending.findSame(items, paymentMethod);
+  const key = previous?.key ?? (deps.newKey ?? (() => crypto.randomUUID()))();
   return send({ key, items, paymentMethod }, deps);
 }
 
 /** Reintenta el pedido pendiente tal cual quedó guardado (misma clave, mismos items). */
-export function resumePendingOrder(deps: SubmitDeps = {}): Promise<SubmittedOrder> {
-  const pending = loadPendingOrder();
-  if (!pending) return Promise.reject(new Error("No hay pedido pendiente"));
+export function resumePendingOrder(key: string, deps: SubmitDeps = {}): Promise<SubmittedOrder> {
+  const pending = webPending.get(key);
+  if (!pending) return Promise.reject(new PendingGoneError("Ese envío ya no está pendiente"));
   return send(pending, deps);
 }

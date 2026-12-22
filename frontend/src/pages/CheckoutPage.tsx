@@ -71,9 +71,9 @@ export function CheckoutPage() {
     void run(() => submitOrder(toOrderItems(cart), method), true);
   }
 
-  function discardPending() {
-    clearPendingOrder();
-    setPending(null);
+  function discardPending(key: string) {
+    clearPendingOrder(key);
+    setPending(loadPendingOrder());
     setError(null);
   }
 
@@ -88,12 +88,12 @@ export function CheckoutPage() {
             disabled={busy}
             // Solo vacía el carrito si lo pendiente es justo lo que hay en él.
             onClick={() =>
-              void run(() => resumePendingOrder(), JSON.stringify(toOrderItems(cart)) === JSON.stringify(pending.items))
+              void run(() => resumePendingOrder(pending.key), JSON.stringify(toOrderItems(cart)) === JSON.stringify(pending.items))
             }
           >
             Reintentar envío
           </button>{" "}
-          <button type="button" disabled={busy} onClick={discardPending}>
+          <button type="button" disabled={busy} onClick={() => discardPending(pending.key)}>
             Descartar
           </button>
         </section>

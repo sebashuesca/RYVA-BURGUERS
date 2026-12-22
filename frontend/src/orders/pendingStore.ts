@@ -1,25 +1,38 @@
 /**
- * Clave de idempotencia del pedido web aún sin confirmar. Vive en `localStorage` para que
- * sobreviva al cierre de la pestaña (si no, un envío nuevo usaría otra clave y duplicaría el
- * pedido). Caduca a las 24 h: pasado ese tiempo ofrecer «Reintentar envío» ya no tiene sentido.
+ * Claves de idempotencia de pedidos aún sin confirmar. Viven en `localStorage` para que sobrevivan
+ * al cierre de la pestaña (si no, un envío nuevo usaría otra clave y duplicaría el pedido). Hay una
+ * entrada por clave: dos pestañas con carritos distintos nunca se pisan. Caducan: pasado un tiempo
+ * ofrecer «Reintentar envío» ya no tiene sentido.
  */
 
 import type { PaymentMethod } from "../api/orders";
 import type { OrderItemCreateIn } from "../cart/cartModel";
 
+/** Ranura única de los días 8 (`sessionStorage`) y 9 (`localStorage`): solo se lee para migrarla. */
 export const PENDING_ORDER_KEY = "ryva.pendingOrder";
+export const PENDING_ORDER_PREFIX = "ryva.pendingOrder.";
 export const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 /** Margen para relojes que retroceden un poco (NTP); más allá, el valor no es de fiar. */
 const CLOCK_SKEW_MS = 60 * 1000;
 
 export type PendingOrder = { key: string; items: OrderItemCreateIn[]; paymentMethod: PaymentMethod };
+type StoredOrder = PendingOrder & { createdAt?: unknown };
 
-function parse(raw: string | null): (PendingOrder & { createdAt?: unknown }) | null {
+export type PendingStore = {
+  save(pending: PendingOrder, now?: number): void;
+  /** El pendiente vigente más antiguo; de paso borra los caducados o corruptos. */
+  load(now?: number): PendingOrder | null;
+  get(key: string, now?: number): PendingOrder | null;
+  findSame(items: OrderItemCreateIn[], paymentMethod: PaymentMethod, now?: number): PendingOrder | null;
+  clear(key: string): void;
+};
+
+function parse(raw: string | null): StoredOrder | null {
   if (raw === null) return null;
   try {
-    const value = JSON.parse(raw) as Partial<PendingOrder> & { createdAt?: unknown } | null;
+    const value = JSON.parse(raw) as Partial<StoredOrder> | null;
     if (value && typeof value.key === "string" && Array.isArray(value.items) && typeof value.paymentMethod === "string") {
-      return value as PendingOrder & { createdAt?: unknown };
+      return value as StoredOrder;
     }
   } catch {
     // Valor corrupto: como si no hubiera pendiente.
@@ -31,30 +44,64 @@ function strip({ key, items, paymentMethod }: PendingOrder): PendingOrder {
   return { key, items, paymentMethod };
 }
 
-export function savePending(pending: PendingOrder, now: number = Date.now()): void {
-  localStorage.setItem(PENDING_ORDER_KEY, JSON.stringify({ ...strip(pending), createdAt: now }));
-}
+export function createPendingStore(opts: { prefix: string; ttlMs: number; legacyKey?: string }): PendingStore {
+  const { prefix, ttlMs, legacyKey } = opts;
 
-export function clearPending(): void {
-  localStorage.removeItem(PENDING_ORDER_KEY);
-  sessionStorage.removeItem(PENDING_ORDER_KEY);
-}
-
-export function loadPending(now: number = Date.now()): PendingOrder | null {
-  // Valor del Día 8 en sessionStorage: se adopta con la hora actual y se mueve a localStorage.
-  const legacyRaw = sessionStorage.getItem(PENDING_ORDER_KEY);
-  if (legacyRaw !== null) {
-    sessionStorage.removeItem(PENDING_ORDER_KEY);
-    const legacy = parse(legacyRaw);
-    if (legacy && localStorage.getItem(PENDING_ORDER_KEY) === null) savePending(legacy, now);
+  function write(pending: PendingOrder, createdAt: unknown): void {
+    localStorage.setItem(prefix + pending.key, JSON.stringify({ ...strip(pending), createdAt }));
   }
 
-  const raw = localStorage.getItem(PENDING_ORDER_KEY);
-  const stored = parse(raw);
-  const createdAt = stored?.createdAt;
-  const fresh =
-    typeof createdAt === "number" && createdAt <= now + CLOCK_SKEW_MS && now - createdAt < PENDING_TTL_MS;
-  if (stored && fresh) return strip(stored);
-  if (raw !== null) localStorage.removeItem(PENDING_ORDER_KEY);
-  return null;
+  function migrateLegacy(now: number): void {
+    if (legacyKey === undefined) return;
+    for (const storage of [localStorage, sessionStorage]) {
+      const raw = storage.getItem(legacyKey);
+      if (raw === null) continue;
+      storage.removeItem(legacyKey);
+      const legacy = parse(raw);
+      if (!legacy || localStorage.getItem(prefix + legacy.key) !== null) continue;
+      // El valor del Día 9 trae su hora (y puede haber caducado); el del Día 8 no la tenía.
+      write(legacy, storage === sessionStorage ? now : legacy.createdAt);
+    }
+  }
+
+  /** Entradas vigentes, de la más antigua a la más nueva. */
+  function entries(now: number): PendingOrder[] {
+    migrateLegacy(now);
+    const names = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    const found: { pending: PendingOrder; createdAt: number }[] = [];
+    for (const name of names) {
+      if (name === null || !name.startsWith(prefix)) continue;
+      const stored = parse(localStorage.getItem(name));
+      const createdAt = stored?.createdAt;
+      if (
+        stored &&
+        prefix + stored.key === name &&
+        typeof createdAt === "number" &&
+        createdAt <= now + CLOCK_SKEW_MS &&
+        now - createdAt < ttlMs
+      ) {
+        found.push({ pending: strip(stored), createdAt });
+      } else {
+        localStorage.removeItem(name);
+      }
+    }
+    return found.sort((a, b) => a.createdAt - b.createdAt).map((entry) => entry.pending);
+  }
+
+  return {
+    save: (pending, now = Date.now()) => write(pending, now),
+    load: (now = Date.now()) => entries(now)[0] ?? null,
+    get: (key, now = Date.now()) => entries(now).find((p) => p.key === key) ?? null,
+    findSame: (items, paymentMethod, now = Date.now()) => {
+      const wanted = JSON.stringify(items);
+      return entries(now).find((p) => p.paymentMethod === paymentMethod && JSON.stringify(p.items) === wanted) ?? null;
+    },
+    clear: (key) => localStorage.removeItem(prefix + key),
+  };
 }
+
+export const webPending = createPendingStore({
+  prefix: PENDING_ORDER_PREFIX,
+  ttlMs: PENDING_TTL_MS,
+  legacyKey: PENDING_ORDER_KEY,
+});
