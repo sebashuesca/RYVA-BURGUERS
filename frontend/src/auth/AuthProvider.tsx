@@ -59,15 +59,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!active) throw new ApiError(401, "authentication_required", "Sesión caducada");
       try {
         const next = sessionFrom(await identity.changePassword(active.token, current, nextPassword));
-        store(next);
+        // Si entretanto entró otra persona, su sesión manda: la respuesta tardía no la reemplaza.
+        if (sessionRef.current?.token === active.token) store(next);
         return next;
       } catch (err) {
-        // 401 que no es "contraseña actual incorrecta" = token muerto: fuera.
-        if (err instanceof ApiError && err.status === 401 && err.code !== "invalid_credentials") store(null);
+        // 401 que no es "contraseña actual incorrecta" = token muerto: fuera, si sigue siendo el vigente.
+        if (err instanceof ApiError && err.status === 401 && err.code !== "invalid_credentials") logout(active.token);
         throw err;
       }
     },
-    [store],
+    [store, logout],
   );
 
   const authedFetch = useCallback(

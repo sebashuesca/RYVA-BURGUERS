@@ -121,6 +121,50 @@ describe("AuthProvider", () => {
     expect(storedSession()).toBeNull();
   });
 
+  /** `changePassword` con `tok-old` queda en vuelo, entra otra persona (`tok-new`) y luego llega `late`. */
+  async function lateChangePassword(late: Response) {
+    seedSession({ token: "tok-old" });
+    const deferred = deferredThenLogin();
+    renderStaff("/staff/admin", <Probe />);
+    await screen.findByText(/zona protegida/);
+    const outcome = probe().changePassword("Temporal-123456", "Otra-clave-segura-1").catch((err: unknown) => err);
+    await act(async () => {
+      await probe().login("ana@ryva.mx", "Otra-clave-segura-1");
+    });
+    await act(async () => {
+      deferred.release(late);
+      await outcome;
+    });
+    return outcome;
+  }
+
+  it("late 401 from changePassword keeps the new session", async () => {
+    const outcome = await lateChangePassword(
+      jsonResponse(401, { detail: "Token inválido", code: "authentication_required" }),
+    );
+    expect(outcome).toMatchObject({ status: 401 });
+    expect(storedSession()?.token).toBe("tok-new");
+  });
+
+  it("late success of changePassword does not replace another session", async () => {
+    await lateChangePassword(jsonResponse(200, tokenOut({ access_token: "tok-rotated" })));
+    expect(storedSession()?.token).toBe("tok-new");
+  });
+
+  it.each([
+    ["authentication_required", null],
+    ["invalid_credentials", "tok-1"],
+  ])("changePassword 401 %s on the current session leaves token %s", async (code, expected) => {
+    seedSession();
+    queueFetch(jsonResponse(401, { detail: "no", code }));
+    renderStaff("/staff/admin", <Probe />);
+    await screen.findByText(/zona protegida/);
+    await act(async () => {
+      await probe().changePassword("Temporal-123456", "Otra-clave-segura-1").catch(() => undefined);
+    });
+    expect(storedSession()?.token ?? null).toBe(expected);
+  });
+
   it("without session the protected route goes to login", async () => {
     renderStaff("/staff/admin");
     expect(await screen.findByRole("heading", { name: /acceso del personal/i })).toBeInTheDocument();
