@@ -21,7 +21,7 @@ for _candidate in (str(_REPO_ROOT), str(_REPO_ROOT / "services")):
 
 from sqlalchemy import select  # noqa: E402
 
-from _common.db import SessionLocal  # noqa: E402
+from _common.db import script_session_factory  # noqa: E402
 from _common.models import Role, User  # noqa: E402
 from _common.security.passwords import generate_initial_password, hash_password  # noqa: E402
 
@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None, *, session_factory=None, out: TextIO | N
         print("Abortado: correo o nombre inválidos.", file=out)
         return EXIT_INVALID
 
-    with (session_factory or SessionLocal)() as db:
+    with (session_factory or script_session_factory())() as db:
         role = db.scalar(select(Role).where(Role.nombre == "ADMIN"))
         if role is None:
             role = Role(nombre="ADMIN")

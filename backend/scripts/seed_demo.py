@@ -24,7 +24,7 @@ for _candidate in (str(_REPO_ROOT), str(_SERVICES_DIR)):
 from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from _common.db import SessionLocal  # noqa: E402
+from _common.db import script_session_factory  # noqa: E402
 from _common.models import (  # noqa: E402
     Category,
     Modifier,
@@ -254,7 +254,7 @@ def main(argv: list[str] | None = None, *, session_factory=None, out: TextIO | N
     ensure_not_production()  # antes de abrir sesión: en production no se toca nada
     out = out or sys.stdout
     env_flag = os.getenv("SEED_DEV_USERS", "").strip().lower() in {"1", "true", "yes"}
-    with (session_factory or SessionLocal)() as db:
+    with (session_factory or script_session_factory())() as db:
         counts = seed_demo_data(db)
         credentials = (
             issue_dev_credentials(db, reset=args.reset_dev_passwords)

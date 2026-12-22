@@ -100,6 +100,7 @@ Todas las variables están documentadas en `.env.example`. Opcionales:
 - `TRUSTED_PROXY_CIDRS` (CIDRs separados por comas; vacío = no confiar en ningún proxy).
 - `CLIENT_IP_HEADER` (`x-real-ip` por defecto, o `x-forwarded-for`) y `TRUSTED_PROXY_HOPS` (entero ≥ 1, por defecto 1).
 - `KDS_STREAM_REVALIDATE_SECONDS` (por defecto 60) y `KDS_STREAM_REVALIDATE_TIMEOUT_SECONDS` (por defecto 5): si la revalidación no responde a tiempo el stream sigue, y tras 3 fallos seguidos se cierra sin `revoked` para que el cliente reconecte.
+- `DB_CONNECT_TIMEOUT_SECONDS` (por defecto 5) y `DB_READ_TIMEOUT_SECONDS` (por defecto 10, cada lectura o escritura): límites de la BD en los servicios. Una sentencia más lenta (también una espera de bloqueo) falla con `5xx`; los reintentos son seguros por la clave de idempotencia. Alembic y `backend/scripts` no tienen límite de lectura.
 
 ## Despliegue en GCP
 
