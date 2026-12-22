@@ -226,8 +226,8 @@ services:
   # Uso: scripts/check_mysql8_migrations.ps1
   mysql8:
     profiles: ["mysqlcheck"]
-    # Parche exacto, el mismo de Cloud SQL (deploy/gcp/README.md). Cambiar ambos a la vez.
-    image: mysql:8.0.46
+    # 8.4 LTS con parche exacto, el mismo de Cloud SQL (deploy/gcp/README.md). Cambiar ambos a la vez.
+    image: mysql:8.4.13
     container_name: ryva-mysql8-check
     env_file:
       - .env

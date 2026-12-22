@@ -43,13 +43,20 @@ gcloud compute networks create ryva-vpc --subnet-mode custom --project $P
 gcloud compute networks subnets create ryva-run --network ryva-vpc --range 10.10.0.0/24 --region $R --project $P
 ```
 
-- **Cloud SQL** MySQL `8.0.46` (`--database-version=MYSQL_8_0_46`) con IP privada en `ryva-vpc`
-  (acceso a servicios privados), base `ryva_burgers` y usuario `ryva_app`. Anota la IP privada
-  (`-SqlPrivateIp`). Es el mismo parche con el que `scripts/check_mysql8_migrations.ps1` verifica
-  las migraciones (`docker-compose.yml`, servicio `mysql8`): si Cloud SQL no lo ofrece, elige el
-  parche 8.0 más cercano y cambia los dos sitios a la vez.
-  - **Deuda:** MySQL 8.0 está fuera de soporte desde abril de 2026 (Cloud SQL lo mantiene con
-    soporte extendido de pago). Migrar a 8.4 LTS es una decisión pendiente.
+- **Cloud SQL** MySQL 8.4 LTS (`--database-version=MYSQL_8_4 --edition=enterprise`) con IP privada en
+  `ryva-vpc` (acceso a servicios privados), base `ryva_burgers` y usuario `ryva_app`. Anota la IP
+  privada (`-SqlPrivateIp`).
+  - `--edition=enterprise` es obligatorio aquí: sin él, 8.4 se crea en Enterprise Plus, más cara y
+    con otros tipos de máquina.
+  - Parche verificado: `8.4.13` (`docker-compose.yml`, servicio `mysql8`, con
+    `scripts/check_mysql8_migrations.ps1`). `MYSQL_8_4` no fija el parche: lo elige Cloud SQL. Tras
+    crear la instancia, `gcloud sql instances describe <instancia> --format "value(databaseInstalledVersion)"`
+    debe dar ese parche; si no, cambia la imagen de compose y repite la verificación antes de migrar.
+  - **Comprobar con `gcloud` real antes de `-Execute`:** estos valores salen de la documentación de
+    Google (2026-12-22), no de una ejecución. Confirma con `gcloud sql instances create --help` que
+    acepta `MYSQL_8_4` y `--edition=enterprise`.
+  - 8.4 usa `caching_sha2_password` y no permite cuentas nuevas con `mysql_native_password`; PyMySQL
+    lo soporta gracias a `cryptography` (verificado contra 8.4.13).
 - **Memorystore** Redis 7 en `ryva-vpc` con AUTH activado. Anota el host (`-RedisHost`); la
   cadena AUTH se guarda como secreto `ryva-redis-password`.
 - **Cuenta de servicio** `ryva-run` con `roles/secretmanager.secretAccessor` (y nada más).
@@ -110,7 +117,8 @@ Después: apunta el DNS del dominio a la IP `ryva-ip` y espera a que el certific
 
 ## Primer despliegue: lista de comprobación
 
-1. Recursos de §1 creados (VPC, Cloud SQL `MYSQL_8_0_46` con IP privada, Memorystore con AUTH).
+1. Recursos de §1 creados (VPC, Cloud SQL `MYSQL_8_4` edición `enterprise` con IP privada,
+   Memorystore con AUTH), con la versión y la edición comprobadas contra `gcloud` real (§1).
 2. Los 6 secretos de §2 creados en Secret Manager.
 3. La cuenta de servicio `ryva-run` tiene `roles/secretmanager.secretAccessor` (y nada más).
 4. `deploy.ps1` **sin** `-Execute` (equivale a `-WhatIf`) con los valores reales: revisa cada
