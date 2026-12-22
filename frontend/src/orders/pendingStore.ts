@@ -12,6 +12,9 @@ import type { OrderItemCreateIn } from "../cart/cartModel";
 export const PENDING_ORDER_KEY = "ryva.pendingOrder";
 export const PENDING_ORDER_PREFIX = "ryva.pendingOrder.";
 export const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+/** Ventas del POS. Solo 2 h: más tarde el reintento mandaría a cocina comida para quien ya se fue. */
+export const PENDING_POS_PREFIX = "ryva.pendingPos.";
+export const PENDING_POS_TTL_MS = 2 * 60 * 60 * 1000;
 /** Margen para relojes que retroceden un poco (NTP); más allá, el valor no es de fiar. */
 const CLOCK_SKEW_MS = 60 * 1000;
 
@@ -28,6 +31,13 @@ export type PendingStore = {
   /** Avisa si OTRA pestaña quita esa clave (el evento `storage` no llega a la que la borra). Devuelve cómo dejar de oír. */
   onRemoved(key: string, callback: () => void): () => void;
 };
+
+/** El envío pendiente ya no está guardado: otra pestaña lo completó o lo descartó (o caducó). */
+export class PendingGoneError extends Error {
+  constructor() {
+    super("Ese envío ya se resolvió en otra pestaña.");
+  }
+}
 
 function parse(raw: string | null): StoredOrder | null {
   if (raw === null) return null;
@@ -109,6 +119,8 @@ export function createPendingStore(opts: { prefix: string; ttlMs: number; legacy
     },
   };
 }
+
+export const posPending = createPendingStore({ prefix: PENDING_POS_PREFIX, ttlMs: PENDING_POS_TTL_MS });
 
 export const webPending = createPendingStore({
   prefix: PENDING_ORDER_PREFIX,

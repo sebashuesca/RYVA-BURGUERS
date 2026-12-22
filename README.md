@@ -31,7 +31,7 @@ Vite 6 + React 18 + TypeScript estricto. Capas: `src/api/` (único lugar con `fe
 | `/staff/login` | personal | Login con mensaje genérico y cuenta atrás ante `429` (`Retry-After`) |
 | `/staff/password` | personal | Rotación obligatoria (12–128, el servidor decide) |
 | `/staff/cocina` | KITCHEN, ADMIN, CASHIER | KDS en vivo (`fetch` + `ReadableStream` con Bearer); reconecta con backoff 1→30 s y re-sincroniza con `GET /tickets`; `start`/`ready` solo KITCHEN y ADMIN |
-| `/staff/pos` | CASHIER, ADMIN | Venta en local: `CASH`/`LOCAL_CARD` → cocina; `TRANSFER` → espera al ADMIN |
+| `/staff/pos` | CASHIER, ADMIN | Venta en local: `CASH`/`LOCAL_CARD` → cocina; `TRANSFER` → espera al ADMIN. Si se pierde la respuesta ofrece «Reintentar envío» con la misma clave, también tras recargar (se guarda 2 h en `localStorage`; la descarta un `4xx` definitivo, no un `401`/`403`/`408`/`429`) |
 | `/staff/admin` | ADMIN | Bandeja: confirmar/rechazar transferencias, aceptar pedidos web `CASH`/`LOCAL_CARD` |
 
 La sesión de personal vive en `sessionStorage` (`ryva.session`), los tokens de seguimiento en `localStorage` (`ryva.orders`) y nada sensible va en la URL. Cualquier `401` (o el evento `revoked` del stream) cierra la sesión; un `403 password_change_required` lleva a `/staff/password`.

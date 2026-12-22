@@ -8,10 +8,10 @@ import { ApiError } from "../api/errors";
 import { createOrder, type PaymentMethod } from "../api/orders";
 import { isWorthResuming, retryTransient } from "../api/retry";
 import type { OrderItemCreateIn } from "../cart/cartModel";
-import { webPending, type PendingOrder } from "./pendingStore";
+import { PendingGoneError, webPending, type PendingOrder } from "./pendingStore";
 import { trackingStore } from "./trackingStore";
 
-export type { PendingOrder } from "./pendingStore";
+export { PendingGoneError, type PendingOrder } from "./pendingStore";
 export { RETRY_DELAYS_MS } from "../api/retry";
 
 export type SubmitDeps = {
@@ -21,9 +21,6 @@ export type SubmitDeps = {
 };
 
 export type SubmittedOrder = { orderId: string; trackingToken: string };
-
-/** El envío pendiente ya no está guardado: otra pestaña lo completó o lo descartó (o caducó). */
-export class PendingGoneError extends Error {}
 
 export function loadPendingOrder(): PendingOrder | null {
   return webPending.load();
@@ -77,6 +74,6 @@ export function submitOrder(
 /** Reintenta el pedido pendiente tal cual quedó guardado (misma clave, mismos items). */
 export function resumePendingOrder(key: string, deps: SubmitDeps = {}): Promise<SubmittedOrder> {
   const pending = webPending.get(key);
-  if (!pending) return Promise.reject(new PendingGoneError("Ese envío ya no está pendiente"));
+  if (!pending) return Promise.reject(new PendingGoneError());
   return send(pending, deps);
 }

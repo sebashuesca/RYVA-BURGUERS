@@ -23,7 +23,7 @@ const METHODS: { value: PaymentMethod; label: string }[] = [
 ];
 
 function messageFor(err: unknown): string {
-  if (err instanceof PendingGoneError) return "Ese envío ya se resolvió en otra pestaña.";
+  if (err instanceof PendingGoneError) return err.message;
   if (err instanceof ApiError) {
     if (err.code === "network" || err.status >= 500) {
       return "No pudimos confirmar el envío. Tu pedido no se duplicará: pulsa «Reintentar envío».";
