@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { CART_KEY, CartProvider } from "../cart/useCart";
-import { PENDING_ORDER_KEY } from "../orders/pendingStore";
+import { PENDING_ORDER_KEY, PENDING_ORDER_PREFIX } from "../orders/pendingStore";
 import { trackingStore } from "../orders/trackingStore";
 import { jsonResponse, queueFetch } from "../test/fetchStubs";
 import { CheckoutPage } from "./CheckoutPage";
@@ -89,6 +89,43 @@ describe("CheckoutPage", () => {
     );
     renderCheckout();
     expect(screen.getByRole("button", { name: /reintentar envío/i })).toBeInTheDocument();
+  });
+
+  describe("pending order resolved in another tab", () => {
+    const key = "clave-pendiente-000003";
+    const name = PENDING_ORDER_PREFIX + key;
+
+    function seedPending() {
+      const items = [{ product_id: "p-1", cantidad: 1, modifier_ids: [] }];
+      localStorage.setItem(name, JSON.stringify({ key, items, paymentMethod: "CASH", createdAt: Date.now() }));
+    }
+    function removedElsewhere(removed: string) {
+      localStorage.removeItem(removed);
+      act(() => void window.dispatchEvent(new StorageEvent("storage", { key: removed, newValue: null })));
+    }
+
+    it('hides "Reintentar envío" and enables submit', () => {
+      sessionStorage.setItem(CART_KEY, JSON.stringify({ lines: [line] }));
+      seedPending();
+      renderCheckout();
+      expect(screen.getByRole("button", { name: /confirmar pedido/i })).toBeDisabled();
+      removedElsewhere(PENDING_ORDER_PREFIX + "otra-clave");
+      expect(screen.getByRole("button", { name: /reintentar envío/i })).toBeInTheDocument();
+      removedElsewhere(name);
+      expect(screen.queryByRole("button", { name: /reintentar envío/i })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /confirmar pedido/i })).toBeEnabled();
+    });
+
+    it("retry of a vanished pending explains it and sends nothing", async () => {
+      seedPending();
+      const fetchMock = queueFetch();
+      renderCheckout();
+      localStorage.removeItem(name); // el evento `storage` aún no llegó
+      fireEvent.click(screen.getByRole("button", { name: /reintentar envío/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Ese envío ya se resolvió en otra pestaña.");
+      expect(screen.queryByRole("button", { name: /reintentar envío/i })).not.toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   it("beforeunload is prevented only while sending", async () => {

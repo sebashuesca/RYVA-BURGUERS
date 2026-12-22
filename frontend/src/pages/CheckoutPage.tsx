@@ -9,10 +9,12 @@ import { useCart } from "../cart/useCart";
 import {
   clearPendingOrder,
   loadPendingOrder,
+  PendingGoneError,
   resumePendingOrder,
   submitOrder,
   type SubmittedOrder,
 } from "../orders/submitOrder";
+import { webPending } from "../orders/pendingStore";
 
 const METHODS: { value: PaymentMethod; label: string }[] = [
   { value: "CASH", label: "Efectivo al recoger" },
@@ -21,6 +23,7 @@ const METHODS: { value: PaymentMethod; label: string }[] = [
 ];
 
 function messageFor(err: unknown): string {
+  if (err instanceof PendingGoneError) return "Ese envío ya se resolvió en otra pestaña.";
   if (err instanceof ApiError) {
     if (err.code === "network" || err.status >= 500) {
       return "No pudimos confirmar el envío. Tu pedido no se duplicará: pulsa «Reintentar envío».";
@@ -49,6 +52,14 @@ export function CheckoutPage() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
+
+  // Otra pestaña completó o descartó el envío mostrado: deja de ofrecerlo. Los pendientes NUEVOS de
+  // otras pestañas se ignoran a propósito (bloquearían un carrito distinto).
+  const pendingKey = pending?.key;
+  useEffect(() => {
+    if (pendingKey === undefined) return;
+    return webPending.onRemoved(pendingKey, () => setPending(loadPendingOrder()));
+  }, [pendingKey]);
 
   async function run(action: () => Promise<SubmittedOrder>, clearsCart: boolean) {
     if (busy) return;

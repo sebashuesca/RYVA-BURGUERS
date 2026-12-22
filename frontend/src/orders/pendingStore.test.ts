@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { OrderItemCreateIn } from "../cart/cartModel";
 import { PENDING_ORDER_KEY, PENDING_ORDER_PREFIX, PENDING_TTL_MS, webPending, type PendingOrder } from "./pendingStore";
 
@@ -92,6 +92,22 @@ describe("pendingStore", () => {
     expect(webPending.load(NOW)).toBeNull();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.getItem(PENDING_ORDER_KEY)).toBeNull();
+  });
+
+  it("onRemoved fires only when that key disappears in another tab", () => {
+    const cb = vi.fn();
+    const stop = webPending.onRemoved(pending.key, cb);
+    const fire = (key: string | null, newValue: string | null) =>
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    fire(PENDING_ORDER_PREFIX + other.key, null);
+    fire(PENDING_ORDER_PREFIX + pending.key, "{}");
+    expect(cb).not.toHaveBeenCalled();
+    fire(PENDING_ORDER_PREFIX + pending.key, null);
+    fire(null, null); // localStorage.clear()
+    expect(cb).toHaveBeenCalledTimes(2);
+    stop();
+    fire(PENDING_ORDER_PREFIX + pending.key, null);
+    expect(cb).toHaveBeenCalledTimes(2);
   });
 
   it("clear(key) leaves other localStorage entries untouched", () => {

@@ -25,6 +25,8 @@ export type PendingStore = {
   get(key: string, now?: number): PendingOrder | null;
   findSame(items: OrderItemCreateIn[], paymentMethod: PaymentMethod, now?: number): PendingOrder | null;
   clear(key: string): void;
+  /** Avisa si OTRA pestaña quita esa clave (el evento `storage` no llega a la que la borra). Devuelve cómo dejar de oír. */
+  onRemoved(key: string, callback: () => void): () => void;
 };
 
 function parse(raw: string | null): StoredOrder | null {
@@ -97,6 +99,14 @@ export function createPendingStore(opts: { prefix: string; ttlMs: number; legacy
       return entries(now).find((p) => p.paymentMethod === paymentMethod && JSON.stringify(p.items) === wanted) ?? null;
     },
     clear: (key) => localStorage.removeItem(prefix + key),
+    onRemoved: (key, callback) => {
+      const listener = (event: StorageEvent) => {
+        // `key === null` es un `localStorage.clear()` completo.
+        if (event.key === null || (event.key === prefix + key && event.newValue === null)) callback();
+      };
+      window.addEventListener("storage", listener);
+      return () => window.removeEventListener("storage", listener);
+    },
   };
 }
 
