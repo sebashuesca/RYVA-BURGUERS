@@ -22,6 +22,7 @@ export type PendingOrder = { key: string; items: OrderItemCreateIn[]; paymentMet
 type StoredOrder = PendingOrder & { createdAt?: unknown };
 
 export type PendingStore = {
+  /** Si la clave ya estaba guardada conserva su hora: reintentar no alarga la caducidad. */
   save(pending: PendingOrder, now?: number): void;
   /** El pendiente vigente más antiguo; de paso borra los caducados o corruptos. */
   load(now?: number): PendingOrder | null;
@@ -32,10 +33,10 @@ export type PendingStore = {
   onRemoved(key: string, callback: () => void): () => void;
 };
 
-/** El envío pendiente ya no está guardado: otra pestaña lo completó o lo descartó (o caducó). */
+/** El envío pendiente ya no está guardado: se completó, se descartó, caducó o el servidor lo rechazó. */
 export class PendingGoneError extends Error {
   constructor() {
-    super("Ese envío ya se resolvió en otra pestaña.");
+    super("Ese envío ya no está pendiente (se completó, se descartó o caducó). Compruébalo antes de repetir el pedido.");
   }
 }
 
@@ -101,7 +102,8 @@ export function createPendingStore(opts: { prefix: string; ttlMs: number; legacy
   }
 
   return {
-    save: (pending, now = Date.now()) => write(pending, now),
+    save: (pending, now = Date.now()) =>
+      write(pending, parse(localStorage.getItem(prefix + pending.key))?.createdAt ?? now),
     load: (now = Date.now()) => entries(now)[0] ?? null,
     get: (key, now = Date.now()) => entries(now).find((p) => p.key === key) ?? null,
     findSame: (items, paymentMethod, now = Date.now()) => {

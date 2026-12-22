@@ -187,6 +187,15 @@ describe("submitOrder", () => {
     expect(loadPendingOrder()).toMatchObject({ key: "key-2-0000000000000000", items: cartB });
   });
 
+  it("keeps the key after an ambiguous failure even if another tab removed it meanwhile", async () => {
+    const d = deps(async () => {
+      clearPendingOrder("key-1-0000000000000000");
+      throw new ApiError(500, "unknown", "error");
+    });
+    await expect(submitOrder(items, "CASH", d)).rejects.toMatchObject({ status: 500 });
+    expect(loadPendingOrder()?.key).toBe("key-1-0000000000000000");
+  });
+
   it("resuming a key that no longer exists sends nothing", async () => {
     const d = deps(async () => created("o-1", "t-1"));
     await expect(resumePendingOrder("no-existe-000000000", d)).rejects.toBeInstanceOf(PendingGoneError);

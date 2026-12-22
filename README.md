@@ -2,7 +2,7 @@
 
 Stack dockerizado: gateway nginx, 6 microservicios FastAPI, un SPA React (servicio `web`), MariaDB 11.4 y Redis 7 en una red Docker interna. Solo nginx publica un puerto (`127.0.0.1:${NGINX_PORT:-8080}`) y sirve el SPA y la API en el **mismo origen**.
 
-Estado: Día 9 del sprint 01. Backend listo para Cloud Run (IP real tras el balanceador, `$PORT`, migraciones verificadas en MySQL 8.0.46, stream del KDS revalidado con timeout), frontend completo (cliente público, login de personal, POS, KDS y bandeja ADMIN) con sesión y checkout resistentes a respuestas tardías o perdidas, y kit de despliegue en `deploy/gcp/` con preflight (sin ejecutar). Checkpoint: `docs/superpowers/plans/dia9-contexto.md`.
+Estado: Día 10 del sprint 01. Backend listo para Cloud Run (IP real tras el balanceador, `$PORT`, migraciones y login verificados en MySQL 8.4.13 LTS, límites de conexión y lectura en la BD, stream del KDS revalidado con timeout), frontend completo (cliente público, login de personal, POS, KDS y bandeja ADMIN) con sesión, checkout y POS resistentes a respuestas tardías o perdidas, y kit de despliegue en `deploy/gcp/` con preflight (sin ejecutar; tiene un bloqueante anotado en su runbook). Checkpoint: `docs/superpowers/plans/dia10-contexto.md`.
 
 ## Servicios
 
@@ -30,7 +30,7 @@ Vite 6 + React 18 + TypeScript estricto. Capas: `src/api/` (único lugar con `fe
 | `/pedido/:id` | público | Seguimiento con `X-Order-Token` cada 10 s hasta `DELIVERED`/`REJECTED`/`CANCELLED`; «Ya transferí» para `TRANSFER`; `404` = enlace caducado |
 | `/staff/login` | personal | Login con mensaje genérico y cuenta atrás ante `429` (`Retry-After`) |
 | `/staff/password` | personal | Rotación obligatoria (12–128, el servidor decide) |
-| `/staff/cocina` | KITCHEN, ADMIN, CASHIER | KDS en vivo (`fetch` + `ReadableStream` con Bearer); reconecta con backoff 1→30 s y re-sincroniza con `GET /tickets`; `start`/`ready` solo KITCHEN y ADMIN |
+| `/staff/cocina` | KITCHEN, ADMIN, CASHIER | KDS en vivo (`fetch` + `ReadableStream` con Bearer); reconecta con backoff 1→30 s y re-sincroniza con `GET /tickets` al conectar y cada 30 s (recupera pedidos cuyo aviso a cocina se perdió); `start`/`ready` solo KITCHEN y ADMIN |
 | `/staff/pos` | CASHIER, ADMIN | Venta en local: `CASH`/`LOCAL_CARD` → cocina; `TRANSFER` → espera al ADMIN. Si se pierde la respuesta ofrece «Reintentar envío» con la misma clave, también tras recargar (se guarda 2 h en `localStorage`; la descarta un `4xx` definitivo, no un `401`/`403`/`408`/`429`) |
 | `/staff/admin` | ADMIN | Bandeja: confirmar/rechazar transferencias, aceptar pedidos web `CASH`/`LOCAL_CARD` |
 
@@ -73,7 +73,7 @@ docker compose --profile test run --rm --build frontend-tests
 
 - Backend: el runner usa la base `ryva_burgers_test` y la base lógica de Redis `1`, así que no toca los datos de desarrollo. Las guardas de `tests/architecture/` fallan si se rompe la separación por capas (sin SQL ni reglas de negocio en routers, `main.py` ≤ 40 líneas, ningún `.py` > 300 líneas, ni siquiera en `tests/`) o si un Dockerfile no respeta `$PORT`.
 - Frontend (perfil `test`): `tsc --noEmit` + Vitest sin red (`network_mode: none`).
-- MySQL 8 (perfil `mysqlcheck`): levanta un MySQL 8 efímero y corre `upgrade → downgrade → upgrade → alembic check` con la imagen `admin-api` (paridad con Cloud SQL).
+- MySQL 8.4 (perfil `mysqlcheck`): levanta un MySQL 8.4 efímero, comprueba el login con `caching_sha2_password` y corre `upgrade → downgrade → upgrade → alembic check` con la imagen `admin-api` (paridad con Cloud SQL).
 - Preflight del despliegue: corre `deploy.ps1 -Execute` contra `gcloud` y `docker` falsos y comprueba que se niega con parámetros vacíos o secretos no habilitados.
 
 ## Reglas de negocio y seguridad
@@ -102,7 +102,7 @@ Todas las variables están documentadas en `.env.example`. Opcionales:
 - `TRUSTED_PROXY_CIDRS` (CIDRs separados por comas; vacío = no confiar en ningún proxy).
 - `CLIENT_IP_HEADER` (`x-real-ip` por defecto, o `x-forwarded-for`) y `TRUSTED_PROXY_HOPS` (entero ≥ 1, por defecto 1).
 - `KDS_STREAM_REVALIDATE_SECONDS` (por defecto 60) y `KDS_STREAM_REVALIDATE_TIMEOUT_SECONDS` (por defecto 5): si la revalidación no responde a tiempo el stream sigue, y tras 3 fallos seguidos se cierra sin `revoked` para que el cliente reconecte.
-- `DB_CONNECT_TIMEOUT_SECONDS` (por defecto 5) y `DB_READ_TIMEOUT_SECONDS` (por defecto 10, cada lectura o escritura): límites de la BD en los servicios. Una sentencia más lenta (también una espera de bloqueo) falla con `5xx`; los reintentos son seguros por la clave de idempotencia. Alembic y `backend/scripts` no tienen límite de lectura.
+- `DB_CONNECT_TIMEOUT_SECONDS` (por defecto 5) y `DB_READ_TIMEOUT_SECONDS` (por defecto 10, cada lectura o escritura): límites de la BD en los servicios. Una sentencia más lenta (también una espera de bloqueo) falla con `5xx`; repetir el alta de un pedido es seguro por la clave de idempotencia; en las demás acciones (aceptar, confirmar pagos, cambiar contraseña) el cambio pudo guardarse: recarga antes de repetir. Alembic y `backend/scripts` no tienen límite de lectura.
 
 ## Despliegue en GCP
 

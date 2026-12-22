@@ -51,6 +51,9 @@ async function send(pending: PendingOrder, deps: SubmitDeps): Promise<SubmittedO
     // (p. ej. un 2xx cuyo cuerpo se cortó) pudo crear el pedido: la clave se conserva.
     if (err instanceof ApiError && err.status >= 400 && err.status < 500 && !isWorthResuming(err)) {
       clearPendingOrder(pending.key);
+    } else {
+      // Si otra pestaña la quitó entretanto, vuelve a guardarse: sin ella se repetiría con otra clave.
+      webPending.save(pending);
     }
     throw err;
   }

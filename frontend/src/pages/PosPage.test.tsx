@@ -73,6 +73,32 @@ describe("PosPage", () => {
     expect(bodies).toEqual([expect.objectContaining({ idempotency_key: "clave-pos-0000000009", payment_method: "TRANSFER" })]);
   });
 
+  it.each([
+    ["REJECTED", "alert", "rechazado"],
+    ["CANCELLED", "alert", "cancelado"],
+    ["READY", "status", "listo"],
+    ["DELIVERED", "status", "entregado"],
+  ])("a resumed sale that is already %s is not announced as sent to the kitchen", async (estado, role, text) => {
+    seedPending("clave-pos-0000000009", "TRANSFER");
+    stubPos(() => jsonResponse(200, order(estado)));
+    renderStaff("/staff/pos", <PosPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /reintentar envío/i }));
+    expect(await screen.findByRole(role)).toHaveTextContent(text);
+    expect(screen.queryByText("Enviado a cocina")).toBeNull();
+  });
+
+  it("after a lost response it offers this sale, not an older one from another tab", async () => {
+    const bodies = stubPos(offline);
+    renderStaff("/staff/pos", <PosPage />);
+    await screen.findByRole("button", { name: /añadir/i });
+    seedPending("clave-otra-pestana-01", "TRANSFER", 60_000);
+    await sellAndLoseResponse();
+    expect(screen.getByRole("region", { name: "Pedido sin confirmar" })).toHaveTextContent("Efectivo");
+    fireEvent.click(button(/reintentar envío/i));
+    await vi.waitFor(() => expect(bodies).toHaveLength(5));
+    expect(bodies[4].idempotency_key).toBe(bodies[0].idempotency_key);
+  });
+
   it("resuming a different sale keeps the current cart", async () => {
     seedPending("clave-pos-0000000009", "TRANSFER");
     stubPos(() => jsonResponse(200, order("PENDING")));

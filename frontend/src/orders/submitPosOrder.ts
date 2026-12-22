@@ -32,6 +32,8 @@ async function send(fetcher: Fetcher, pending: PendingOrder, deps: SubmitPosDeps
     return order;
   } catch (err) {
     if (provesNotCreated(err)) posPending.clear(pending.key);
+    // Si otra pestaña la quitó entretanto, vuelve a guardarse: sin ella se repetiría con otra clave.
+    else posPending.save(pending);
     throw err;
   }
 }

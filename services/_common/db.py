@@ -34,8 +34,8 @@ def get_database_url() -> URL | str:
 
 def db_connect_args(url: URL | str, *, bounded_io: bool = True) -> dict:
     """
-    Argumentos del driver. En MySQL/MariaDB la conexión siempre tiene límite; con `bounded_io` también
-    cada lectura y escritura del socket, para que una BD colgada no retenga hilos sin fin.
+    Argumentos del driver. Abrir el socket siempre tiene límite; con `bounded_io` también cada lectura y
+    escritura (incluido el saludo inicial), para que una BD colgada no retenga hilos sin fin.
     """
     if str(url).startswith("sqlite"):
         return {"check_same_thread": False}

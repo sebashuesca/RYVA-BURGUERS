@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CART_KEY, CartProvider } from "../cart/useCart";
 import { PENDING_ORDER_KEY, PENDING_ORDER_PREFIX } from "../orders/pendingStore";
 import { trackingStore } from "../orders/trackingStore";
@@ -33,7 +33,28 @@ function renderCheckout() {
   );
 }
 
+afterEach(() => vi.useRealTimers());
+
 describe("CheckoutPage", () => {
+  it("after a lost response it offers this cart, not an older one from another tab", async () => {
+    sessionStorage.setItem(CART_KEY, JSON.stringify({ lines: [line] }));
+    const fetchMock = vi.fn((_url: RequestInfo | URL, _init?: RequestInit) => Promise.reject(new TypeError("sin red")));
+    vi.stubGlobal("fetch", fetchMock);
+    renderCheckout();
+    const other = { key: "clave-otra-pestana-01", items: [{ product_id: "p-9", cantidad: 1, modifier_ids: [] }], paymentMethod: "CASH" };
+    localStorage.setItem(PENDING_ORDER_PREFIX + other.key, JSON.stringify({ ...other, createdAt: Date.now() - 60_000 }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(screen.getByRole("button", { name: /confirmar pedido/i }));
+    await act(async () => vi.advanceTimersByTimeAsync(7100));
+    vi.useRealTimers();
+    expect(screen.getByRole("region", { name: "Pedido sin confirmar" })).toHaveTextContent("2 artículos");
+    fireEvent.click(screen.getByRole("button", { name: /reintentar envío/i }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+    const sent = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(sent[4]).toEqual(sent[0]);
+    expect(sent[4].items[0].product_id).toBe("p-1");
+  });
+
   it("submits the cart with the chosen method, clears it and opens tracking", async () => {
     sessionStorage.setItem(CART_KEY, JSON.stringify({ lines: [line] }));
     const fetchMock = queueFetch(jsonResponse(201, created("o-1", "t-1")));
@@ -122,7 +143,7 @@ describe("CheckoutPage", () => {
       renderCheckout();
       localStorage.removeItem(name); // el evento `storage` aún no llegó
       fireEvent.click(screen.getByRole("button", { name: /reintentar envío/i }));
-      expect(await screen.findByRole("alert")).toHaveTextContent("Ese envío ya se resolvió en otra pestaña.");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Ese envío ya no está pendiente");
       expect(screen.queryByRole("button", { name: /reintentar envío/i })).not.toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalled();
     });

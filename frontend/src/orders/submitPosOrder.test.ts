@@ -52,6 +52,23 @@ describe("submitPosOrder", () => {
     expect(posPending.load()).toBeNull();
   });
 
+  it("a failed resume does not extend the 2 h window", async () => {
+    const createdAt = Date.now() - 60 * 60 * 1000;
+    posPending.save({ key: KEY, items, paymentMethod: "CASH" }, createdAt);
+    await resumePosOrder(failing(new ApiError(0, "network", "sin red")), KEY, deps).catch(() => undefined);
+    expect(posPending.get(KEY, createdAt + PENDING_POS_TTL_MS - 1)?.key).toBe(KEY);
+    expect(posPending.get(KEY, createdAt + PENDING_POS_TTL_MS)).toBeNull();
+  });
+
+  it("keeps the key after an ambiguous failure even if another tab removed it meanwhile", async () => {
+    const fetcher = vi.fn(async () => {
+      posPending.clear(KEY);
+      throw new ApiError(500, "unknown", "error");
+    });
+    await submitPosOrder(fetcher as never, items, "CASH", deps).catch(() => undefined);
+    expect(posPending.load()?.key).toBe(KEY);
+  });
+
   it("resume of a vanished key sends nothing", async () => {
     const fetcher = vi.fn();
     await expect(resumePosOrder(fetcher, KEY, deps)).rejects.toBeInstanceOf(PendingGoneError);

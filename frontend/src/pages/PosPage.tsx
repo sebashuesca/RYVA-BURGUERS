@@ -23,6 +23,17 @@ function messageFor(err: unknown): string {
   return "No pudimos confirmar el envío. Pulsa «Reintentar envío»: no se duplicará.";
 }
 
+/** Un envío recuperado puede traer una venta que ya avanzó o que el ADMIN rechazó. */
+const REFUSED: Record<string, string> = {
+  REJECTED: "Este pedido fue rechazado: no se preparará.",
+  CANCELLED: "Este pedido fue cancelado: no se preparará.",
+};
+const RESULT: Record<string, string> = {
+  PENDING: "Esperando confirmación del administrador (transferencia)",
+  READY: "Este pedido ya está listo para entregar",
+  DELIVERED: "Este pedido ya fue entregado",
+};
+
 export function PosPage() {
   const { authedFetch } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
@@ -50,31 +61,37 @@ export function PosPage() {
     return posPending.onRemoved(pendingKey, () => setPending(posPending.load()));
   }, [pendingKey]);
 
-  async function run(action: () => Promise<StaffOrder>, clearsCart: boolean) {
+  /** `key` es la del envío intentado: si falla se ofrece ese y no uno más antiguo de otra pestaña. */
+  async function run(action: () => Promise<StaffOrder>, clearsCart: boolean, key: string) {
     if (busy) return;
     setBusy(true);
     setError(null);
     setResult(null);
     try {
       const order = await action();
+      if (order.estado in REFUSED) {
+        setError(REFUSED[order.estado]);
+        return;
+      }
       if (clearsCart) setCart(emptyCart);
-      setResult(
-        order.estado === "PENDING"
-          ? "Esperando confirmación del administrador (transferencia)"
-          : "Enviado a cocina",
-      );
+      setResult(RESULT[order.estado] ?? "Enviado a cocina");
     } catch (err) {
       setError(messageFor(err));
     } finally {
-      setPending(posPending.load());
+      setPending(posPending.get(key) ?? posPending.load());
       setBusy(false);
     }
+  }
+
+  function sell() {
+    const key = crypto.randomUUID();
+    void run(() => submitPosOrder(authedFetch, toOrderItems(cart), method, { newKey: () => key }), true, key);
   }
 
   function resume(order: PendingOrder) {
     // Solo vacía el carrito si lo pendiente es justo lo que hay en él.
     const sameCart = JSON.stringify(toOrderItems(cart)) === JSON.stringify(order.items);
-    void run(() => resumePosOrder(authedFetch, order.key), sameCart);
+    void run(() => resumePosOrder(authedFetch, order.key), sameCart, order.key);
   }
 
   function discard(order: PendingOrder) {
@@ -92,7 +109,7 @@ export function PosPage() {
         <section aria-label="Pedido sin confirmar">
           <p>
             Hay un envío sin confirmar ({METHODS.find((m) => m.value === pending.paymentMethod)?.label}). Reintentarlo no
-            crea un pedido duplicado.
+            crea un pedido duplicado. Antes de descartarlo, comprueba en Cocina que no haya entrado.
           </p>
           <ul>
             {pending.items.map((item, index) => (
@@ -146,7 +163,7 @@ export function PosPage() {
         </fieldset>
         <button
           type="button"
-          onClick={() => void run(() => submitPosOrder(authedFetch, toOrderItems(cart), method), true)}
+          onClick={sell}
           disabled={busy || pending !== null || cart.lines.length === 0}
         >
           Enviar pedido

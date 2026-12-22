@@ -1,12 +1,15 @@
 /** KDS en tiempo real: cola de cocina con stream autenticado y re-sincronización al reconectar. */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { ApiError } from "../api/errors";
 import { advanceTicket, listTickets } from "../api/kitchen";
 import { openTicketStream, type StreamStatus } from "../api/ticketStream";
 import { useAuth } from "../auth/AuthProvider";
 import { actionsFor, applySnapshot, applyTicketEvent, type Ticket, type TicketAction } from "../kitchen/ticketsModel";
+
+/** Cada cuánto se vuelve a pedir la cola aunque el stream siga vivo: un aviso a cocina puede perderse. */
+export const KDS_RESYNC_MS = 30_000;
 
 const ACTION_LABEL: Record<TicketAction, string> = { start: "Empezar", ready: "Listo", deliver: "Entregar" };
 const STATE_LABEL: Record<string, string> = { ACCEPTED: "Nuevo", PREPARING: "En preparación", READY: "Listo" };
@@ -19,9 +22,20 @@ export function KdsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const token = session?.token;
 
-  const resync = useCallback(async () => {
+  // Cuenta los cambios recibidos por el stream o por una acción propia.
+  const changes = useRef(0);
+
+  const applyChange = useCallback((event: Parameters<typeof applyTicketEvent>[1]) => {
+    changes.current += 1;
+    setTickets((current) => applyTicketEvent(current, event));
+  }, []);
+
+  const resync = useCallback(async (periodic = false) => {
+    const before = changes.current;
     try {
       const snapshot = await listTickets(authedFetch);
+      // La lista pudo leerse antes del cambio y lo taparía: se espera a la siguiente vuelta.
+      if (periodic && changes.current !== before) return;
       setTickets((local) => applySnapshot(local, snapshot));
       setError(null);
     } catch (err) {
@@ -35,7 +49,7 @@ export function KdsPage() {
     void openTicketStream({
       token,
       signal: controller.signal,
-      onTicket: (event) => setTickets((current) => applyTicketEvent(current, event)),
+      onTicket: applyChange,
       onRevoked: () => logout(token),
       onStatus: (next) => {
         setStatus(next);
@@ -43,7 +57,13 @@ export function KdsPage() {
       },
     });
     return () => controller.abort();
-  }, [token, logout, resync]);
+  }, [token, logout, resync, applyChange]);
+
+  useEffect(() => {
+    if (status !== "connected") return;
+    const timer = setInterval(() => void resync(true), KDS_RESYNC_MS);
+    return () => clearInterval(timer);
+  }, [status, resync]);
 
   if (!session) return <Navigate to="/staff/login" replace />;
 
@@ -51,7 +71,7 @@ export function KdsPage() {
     setBusy(ticket.order_id);
     try {
       const updated = await advanceTicket(authedFetch, ticket.order_id, action);
-      setTickets((current) => applyTicketEvent(current, updated));
+      applyChange(updated);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "No se pudo actualizar el pedido");

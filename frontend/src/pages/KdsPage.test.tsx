@@ -1,12 +1,12 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider";
 import type { Role } from "../auth/sessionStore";
 import type { Ticket } from "../kitchen/ticketsModel";
 import { jsonResponse } from "../test/fetchStubs";
 import { seedSession, storedSession } from "../test/staffHarness";
-import { KdsPage } from "./KdsPage";
+import { KDS_RESYNC_MS, KdsPage } from "./KdsPage";
 
 const encoder = new TextEncoder();
 
@@ -33,7 +33,7 @@ function openStream() {
   return { response: new Response(body, { status: 200 }), push: (t: string) => push(t) };
 }
 
-function routeFetch(handlers: Record<string, () => Response>) {
+function routeFetch(handlers: Record<string, () => Response | Promise<Response>>) {
   const mock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`;
     const handler = handlers[key];
@@ -58,7 +58,46 @@ function renderKds(role: Role) {
   );
 }
 
+afterEach(() => vi.useRealTimers());
+
 describe("KdsPage", () => {
+  describe("periodic resync while connected", () => {
+    const tick = () => act(async () => vi.advanceTimersByTimeAsync(KDS_RESYNC_MS));
+
+    it("shows an order whose kitchen event was lost", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      let queue: Ticket[] = [];
+      routeFetch({
+        "GET /api/kitchen/stream": () => openStream().response,
+        "GET /api/kitchen/tickets": () => jsonResponse(200, queue),
+      });
+      renderKds("KITCHEN");
+      await screen.findByText("En vivo");
+      queue = [ticket("o-perdido", "ACCEPTED")]; // aceptado en BD, sin evento en el stream
+      await tick();
+      expect(await screen.findByText(/o-perdido/)).toBeInTheDocument();
+    });
+
+    it("a list requested before a live event does not hide that event", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const stream = openStream();
+      const lists: (() => Response | Promise<Response>)[] = [() => jsonResponse(200, [])];
+      routeFetch({
+        "GET /api/kitchen/stream": () => stream.response,
+        "GET /api/kitchen/tickets": () => lists.shift()!(),
+      });
+      renderKds("KITCHEN");
+      await screen.findByText("En vivo");
+      let release: (response: Response) => void = () => undefined;
+      lists.push(() => new Promise<Response>((resolve) => (release = resolve)));
+      await tick();
+      stream.push(`event: ticket\ndata: ${JSON.stringify(ticket("o-nuevo", "ACCEPTED"))}\n\n`);
+      expect(await screen.findByText(/o-nuevo/)).toBeInTheDocument();
+      await act(async () => release(jsonResponse(200, [])));
+      expect(screen.getByText(/o-nuevo/)).toBeInTheDocument();
+    });
+  });
+
   it("cashier sees deliver but not start", async () => {
     const stream = openStream();
     routeFetch({

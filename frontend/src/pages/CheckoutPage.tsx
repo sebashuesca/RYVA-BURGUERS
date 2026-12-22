@@ -12,6 +12,7 @@ import {
   PendingGoneError,
   resumePendingOrder,
   submitOrder,
+  type PendingOrder,
   type SubmittedOrder,
 } from "../orders/submitOrder";
 import { webPending } from "../orders/pendingStore";
@@ -32,6 +33,11 @@ function messageFor(err: unknown): string {
     return err.detail;
   }
   return "No se pudo enviar el pedido.";
+}
+
+function articleCount(pending: PendingOrder): string {
+  const count = pending.items.reduce((sum, item) => sum + item.cantidad, 0);
+  return count === 1 ? "1 artículo" : `${count} artículos`;
 }
 
 export function CheckoutPage() {
@@ -61,7 +67,8 @@ export function CheckoutPage() {
     return webPending.onRemoved(pendingKey, () => setPending(loadPendingOrder()));
   }, [pendingKey]);
 
-  async function run(action: () => Promise<SubmittedOrder>, clearsCart: boolean) {
+  /** `own` busca el envío recién intentado: si falla se ofrece ese y no uno más antiguo de otra pestaña. */
+  async function run(action: () => Promise<SubmittedOrder>, clearsCart: boolean, own: () => PendingOrder | null) {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -71,7 +78,7 @@ export function CheckoutPage() {
       setPending(null);
       navigate(`/pedido/${orderId}`);
     } catch (err) {
-      setPending(loadPendingOrder());
+      setPending(own() ?? loadPendingOrder());
       setError(messageFor(err));
       setBusy(false);
     }
@@ -79,7 +86,8 @@ export function CheckoutPage() {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    void run(() => submitOrder(toOrderItems(cart), method), true);
+    const items = toOrderItems(cart);
+    void run(() => submitOrder(items, method), true, () => webPending.findSame(items, method));
   }
 
   function discardPending(key: string) {
@@ -93,13 +101,20 @@ export function CheckoutPage() {
       <h1>Confirmar pedido</h1>
       {pending && (
         <section aria-label="Pedido sin confirmar">
-          <p>Tienes un envío sin confirmar. Reintentarlo no crea un pedido duplicado.</p>
+          <p>
+            Tienes un envío sin confirmar ({articleCount(pending)}, {METHODS.find((m) => m.value === pending.paymentMethod)?.label}).
+            Reintentarlo no crea un pedido duplicado.
+          </p>
           <button
             type="button"
             disabled={busy}
             // Solo vacía el carrito si lo pendiente es justo lo que hay en él.
             onClick={() =>
-              void run(() => resumePendingOrder(pending.key), JSON.stringify(toOrderItems(cart)) === JSON.stringify(pending.items))
+              void run(
+                () => resumePendingOrder(pending.key),
+                JSON.stringify(toOrderItems(cart)) === JSON.stringify(pending.items),
+                () => webPending.get(pending.key),
+              )
             }
           >
             Reintentar envío
