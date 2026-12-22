@@ -5,7 +5,7 @@ Sirve para arrancar la siguiente sesión (despliegue real en GCP o Día 10) sin 
 ## 1. Estado del repo (al 2026-12-17)
 
 - Rama `feat/sprint01-fullstack-gcp`, remoto `https://github.com/sebashuesca/RYVA-BURGUERS`.
-- En `origin` hasta `8ca7b88` (cierre del Día 8). Commits del Día 9, **sin push** hasta que el usuario lo apruebe:
+- Los 10 commits del Día 9 (`8ca7b88..acbf120`) están en `origin`, HEAD `acbf120` (push aprobado y hecho; comprobado con `git fetch` el 2026-12-22):
 
   | Commit | Contenido |
   |---|---|
@@ -18,7 +18,7 @@ Sirve para arrancar la siguiente sesión (despliegue real en GCP o Día 10) sin 
   | `51c4d42` | `pytest` fuera de las imágenes de servicio (`tests/requirements.txt`); `cryptography` se queda (PyMySQL + `caching_sha2_password`) |
   | `5e91395` | `deploy.ps1`: se niega a `-Execute` con valores `<...>`, preflight de los 6 secretos antes del build, BOM UTF-8; lista del primer despliegue en el runbook |
   | `059ee96` | Revisión final: un fallo que no es `ApiError` (p. ej. un 2xx con el cuerpo cortado) ya no borra la clave pendiente |
-  | (cierre) | Este checkpoint y el estado del README |
+  | `acbf120` | Este checkpoint y el estado del README |
 
 - Pruebas: **backend 355** en verde (antes 336) y **frontend 107** en verde (antes 88), local y en Docker (`frontend-tests`, con `tsc`). Migraciones verificadas en MySQL 8.0.46 (`check_mysql8_migrations.ps1`).
 - `deploy.ps1 -ProjectId p -Tag t -Execute` con los valores de ejemplo se niega sin ejecutar nada; sin `-Execute` imprime `== 0. Preflight` con los 6 `gcloud secrets versions describe` antes de `== 1.`.
@@ -53,6 +53,6 @@ Igual que en el Día 8 (`dia8-contexto.md` §3). Para iterar en el frontend: `cd
 ## 5. Siguiente paso exacto al abrir una sesión nueva
 
 1. Leer este archivo, `README.md` y `deploy/gcp/README.md`.
-2. `git status --short --branch`: árbol limpio; si el push no se aprobó, la rama va por delante de `origin`.
+2. `git status --short --branch`: árbol limpio e igual que `origin` en `acbf120` (o por delante, con los commits del Día 10).
 3. Correr ambas suites para confirmar el verde (355 / 107).
 4. Si toca desplegar: lista de comprobación del runbook, `deploy.ps1` sin `-Execute` con los valores reales y aprobación antes de `-Execute`.
