@@ -1,0 +1,37 @@
+# Stack aislado para las pruebas E2E (proyecto `ryva-e2e`). Se maneja con scripts/e2e_stack.ps1.
+# Solo aísla: secretos propios (.env.e2e, nunca el .env real) y sin nombres fijos de contenedor, para
+# convivir con el stack de desarrollo. Los volúmenes ya se separan por nombre de proyecto.
+services:
+  mariadb:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  redis:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  identity:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  catalog:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  orders:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  kitchen:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  notification-worker:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  admin-api:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  web:
+    container_name: !reset null
+  nginx:
+    container_name: !reset null
+  mysql8:
+    container_name: !reset null
+    env_file: !override [.env.e2e]
+  tests:
+    env_file: !override [.env.e2e]
