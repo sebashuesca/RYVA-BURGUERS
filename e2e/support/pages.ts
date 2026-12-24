@@ -2,6 +2,7 @@
 
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { Staff } from "./api";
+import { POS_ORDERS } from "./network";
 
 export async function fillLogin(page: Page, correo: string, password: string): Promise<void> {
   await page.getByLabel("Correo").fill(correo);
@@ -20,6 +21,14 @@ export async function addProduct(page: Page, nombre: string, modificadores: stri
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: nombre, exact: true }) });
   for (const modificador of modificadores) await card.getByLabel(modificador).check();
   await card.getByRole("button", { name: "Añadir" }).click();
+}
+
+/** Venta en efectivo desde la pantalla del POS, ya abierta. Devuelve el id del pedido. */
+export async function sellCash(page: Page): Promise<string> {
+  await addProduct(page, "RYVA Crispy Chicken");
+  const response = page.waitForResponse((r) => new URL(r.url()).pathname === POS_ORDERS);
+  await page.getByRole("button", { name: "Enviar pedido" }).click();
+  return (await (await response).json()).id;
 }
 
 /** Aviso de un envío cuya respuesta se perdió (checkout y POS). */

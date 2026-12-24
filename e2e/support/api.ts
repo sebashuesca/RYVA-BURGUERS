@@ -89,6 +89,22 @@ export async function posOrdersOf(staff: Staff): Promise<{ id: string; estado: s
   return orders.filter((order: { user_id: string }) => order.user_id === staff.id);
 }
 
+/** Pedido web público en efectivo, tal como lo mandaría el checkout. Devuelve su id. */
+export async function createWebCashOrder(): Promise<string> {
+  const menu: { products: { id: string; nombre: string }[] }[] = await must("/api/catalog/menu");
+  const product = menu.flatMap((category) => category.products).find((p) => p.nombre === "RYVA Crispy Chicken")!;
+  const order = await must("/api/orders/orders", {
+    method: "POST",
+    body: {
+      origen: "WEB",
+      payment_method: "CASH",
+      idempotency_key: randomUUID(),
+      items: [{ product_id: product.id, cantidad: 1 }],
+    },
+  });
+  return order.id;
+}
+
 export async function rejectPayment(paymentId: string): Promise<void> {
   await must(`/api/admin/payments/${paymentId}/reject`, { method: "POST", token: adminToken() });
 }
