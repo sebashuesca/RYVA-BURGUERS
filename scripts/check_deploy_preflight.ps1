@@ -179,9 +179,12 @@ try {
     $badKit = Join-Path $stubs 'kit\deploy\gcp'
     New-Item -ItemType Directory -Path $badKit | Out-Null
     Copy-Item $deploy $badKit
-    $leaky = (Read-Utf8 (Join-Path $root 'deploy\gcp\cloudrun.env')).Replace('MYSQL_USER=', "JWT_SECRET_KEY=x`nMYSQL_USER=")
-    [IO.File]::WriteAllText((Join-Path $badKit 'cloudrun.env'), $leaky)
-    Test-Case 'secreto en cloudrun.env' -Script (Join-Path $badKit 'deploy.ps1') -Switches $run -ErrorHas 'JWT_SECRET_KEY' -NoCalls
+    # El segundo no lo monta deploy.ps1: se reconoce por el nombre.
+    foreach ($key in 'JWT_SECRET_KEY', 'MYSQL_ROOT_PASSWORD') {
+        $leaky = (Read-Utf8 (Join-Path $root 'deploy\gcp\cloudrun.env')).Replace('MYSQL_USER=', "$key=x`nMYSQL_USER=")
+        [IO.File]::WriteAllText((Join-Path $badKit 'cloudrun.env'), $leaky)
+        Test-Case "$key en cloudrun.env" -Script (Join-Path $badKit 'deploy.ps1') -Switches $run -ErrorHas $key -NoCalls
+    }
 }
 finally {
     $env:PATH, $env:TEMP, $env:TMP = $oldPath, $oldTemp, $oldTmp

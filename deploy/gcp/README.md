@@ -130,6 +130,9 @@ Después: apunta el DNS del dominio a la IP `ryva-ip` y espera a que el certific
      `gcloud run jobs deploy --help` listan `--env-vars-file`. La documentación no dice si se combina con
      `--set-secrets`: tras crear el job `ryva-migrate`, `gcloud run jobs describe ryva-migrate --region $R`
      debe mostrar las variables **y** los 4 secretos.
+   - `deploy.ps1` corre en modo estricto, y Windows PowerShell prefiere `gcloud.ps1`, que lo hereda. Antes de
+     `-Execute`, comprueba que el SDK real lo soporta:
+     `powershell -Command "Set-StrictMode -Version Latest; $ErrorActionPreference='Stop'; gcloud version"`.
 5. Aprobación explícita del responsable del proyecto (crear recursos cuesta dinero).
 6. `deploy.ps1 ... -Execute`: preflight → imágenes → job `ryva-migrate` → servicios → balanceador.
 7. `deploy.ps1 ... -SkipBuild -SkipLoadBalancer -RunBootstrapAdmin -Execute` para crear el primer

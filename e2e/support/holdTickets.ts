@@ -6,7 +6,12 @@
 
 import type { Page } from "@playwright/test";
 
-type Gate = { holding: boolean; held: string[]; deliver(block: string): void };
+type Gate = {
+  holding: boolean;
+  held: string[];
+  deliver(block: string): void;
+  indexOf(orderId: string, estado: string): number;
+};
 declare global {
   interface Window {
     __ticketGate: Gate;
@@ -15,15 +20,25 @@ declare global {
 
 export type TicketGate = {
   hold(): Promise<void>;
-  heldCount(): Promise<number>;
-  /** Entrega solo el evento retenido más antiguo; los demás siguen retenidos. */
-  releaseOldest(): Promise<void>;
+  /** ¿Está retenido el aviso de ese pedido? El stream trae también los de otras pruebas en paralelo. */
+  isHeld(orderId: string, estado: string): Promise<boolean>;
+  /** Entrega solo ese aviso; los demás siguen retenidos. Falla si no está. */
+  release(orderId: string, estado: string): Promise<void>;
 };
 
 /** Hay que llamarla antes de abrir la página. */
 export async function holdTickets(page: Page): Promise<TicketGate> {
   await page.addInitScript(() => {
-    const gate: Gate = { holding: false, held: [], deliver: () => undefined };
+    const gate: Gate = {
+      holding: false,
+      held: [],
+      deliver: () => undefined,
+      indexOf: (orderId, estado) =>
+        gate.held.findIndex((block) => {
+          const event = JSON.parse(block.slice(block.indexOf("data: ") + 6));
+          return event.order_id === orderId && event.estado === estado;
+        }),
+    };
     window.__ticketGate = gate;
     const realFetch = window.fetch.bind(window);
     window.fetch = async (input, init) => {
@@ -53,7 +68,14 @@ export async function holdTickets(page: Page): Promise<TicketGate> {
   });
   return {
     hold: () => page.evaluate(() => void (window.__ticketGate.holding = true)),
-    heldCount: () => page.evaluate(() => window.__ticketGate.held.length),
-    releaseOldest: () => page.evaluate(() => window.__ticketGate.deliver(window.__ticketGate.held.shift()!)),
+    isHeld: (orderId, estado) =>
+      page.evaluate(([id, state]) => window.__ticketGate.indexOf(id, state) >= 0, [orderId, estado] as const),
+    release: (orderId, estado) =>
+      page.evaluate(([id, state]) => {
+        const gate = window.__ticketGate;
+        const index = gate.indexOf(id, state);
+        if (index < 0) throw new Error(`No hay ningún aviso retenido de ${id} en ${state}`);
+        gate.deliver(gate.held.splice(index, 1)[0]);
+      }, [orderId, estado] as const),
   };
 }

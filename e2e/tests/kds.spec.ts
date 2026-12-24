@@ -45,7 +45,7 @@ test("un aviso perdido se recupera con la resincronización, sin reconectar", as
   const opened = streamRequests();
 
   const orderId = await sellCash(pos);
-  await expect.poll(() => gate.heldCount()).toBeGreaterThan(0);
+  await expect.poll(() => gate.isHeld(orderId, "ACCEPTED")).toBe(true);
   await expect(ticket(page, orderId)).toHaveCount(0);
   await expect(ticket(page, orderId)).toBeVisible({ timeout: RESYNC_TIMEOUT });
   expect(streamRequests()).toBe(opened);
@@ -63,12 +63,12 @@ test("un aviso atrasado no deja el ticket en un estado viejo", async ({ page, br
   await ticket(page, orderId).getByRole("button", { name: "Empezar" }).click();
   await expect(ticket(page, orderId)).toContainText("En preparación");
 
-  // Llega ahora el «Nuevo» de la venta. Puede verse un momento (los eventos no llevan versión), pero la
-  // siguiente vuelta lo corrige.
-  const resync = page.waitForResponse((r) => new URL(r.url()).pathname === TICKETS, { timeout: RESYNC_TIMEOUT });
-  await gate.releaseOldest();
-  await resync;
-  await expect(ticket(page, orderId)).toContainText("En preparación");
+  // Llega ahora el «Nuevo» de la venta. Los eventos no llevan versión, así que hoy se ve hasta la siguiente
+  // vuelta; comprobarlo prueba que el aviso viejo se procesó. El ticket acaba de llegar con una vuelta:
+  // la próxima está a casi 30 s y no puede taparlo.
+  await gate.release(orderId, "ACCEPTED");
+  await expect(ticket(page, orderId)).toContainText("Nuevo");
+  await expect(ticket(page, orderId)).toContainText("En preparación", { timeout: RESYNC_TIMEOUT });
   await expect(ticket(page, orderId)).toHaveCount(1);
 });
 

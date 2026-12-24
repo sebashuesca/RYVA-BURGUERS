@@ -117,7 +117,7 @@ function Get-EnvVars([string]$Service) {
             foreach ($key in $EnvSections[$section].Keys) { $merged[$key] = $EnvSections[$section][$key] }
         }
     }
-    $leaked = @($merged.Keys | Where-Object { $forbidden -contains $_ })
+    $leaked = @($merged.Keys | Where-Object { $forbidden -contains $_ -or $_ -match 'PASSWORD|SECRET|TOKEN|_KEY$' })
     if ($leaked.Count -gt 0) { throw "cloudrun.env no puede llevar secretos: $($leaked -join ', '). Van en Secret Manager." }
     return $merged
 }
