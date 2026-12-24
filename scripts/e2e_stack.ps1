@@ -25,9 +25,10 @@ function New-Secret {
 }
 
 # Parte de .env.example: secretos al azar y estos valores propios. Sin avisos reales a Telegram, y con
-# revalidacion del stream cada 5 s para que la prueba de sesion revocada no espere un minuto.
+# revalidacion del stream cada 12 s para que la prueba de sesion revocada no espere un minuto (siempre
+# por encima de DB_READ_TIMEOUT_SECONDS).
 function New-EnvFile {
-    $own = @{ NGINX_PORT = '8090'; NOTIFICATION_MODE = 'simulator'; KDS_STREAM_REVALIDATE_SECONDS = '5' }
+    $own = @{ NGINX_PORT = '8090'; NOTIFICATION_MODE = 'simulator'; KDS_STREAM_REVALIDATE_SECONDS = '12' }
     $lines = foreach ($line in [IO.File]::ReadAllLines((Join-Path (Get-Location) '.env.example'))) {
         if ($line -match '^(\w+)=') {
             $key = $Matches[1]

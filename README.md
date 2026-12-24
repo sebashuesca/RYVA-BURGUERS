@@ -2,7 +2,7 @@
 
 Stack dockerizado: gateway nginx, 6 microservicios FastAPI, un SPA React (servicio `web`), MariaDB 11.4 y Redis 7 en una red Docker interna. Solo nginx publica un puerto (`127.0.0.1:${NGINX_PORT:-8080}`) y sirve el SPA y la API en el **mismo origen**.
 
-Estado: Día 10 del sprint 01. Backend listo para Cloud Run (IP real tras el balanceador, `$PORT`, migraciones y login verificados en MySQL 8.4.13 LTS, límites de conexión y lectura en la BD, stream del KDS revalidado con timeout), frontend completo (cliente público, login de personal, POS, KDS y bandeja ADMIN) con sesión, checkout y POS resistentes a respuestas tardías o perdidas, y kit de despliegue en `deploy/gcp/` con preflight (sin ejecutar; tiene un bloqueante anotado en su runbook). Checkpoint: `docs/superpowers/plans/dia10-contexto.md`.
+Estado: Día 11 del sprint 01. Backend listo para Cloud Run (IP real tras el balanceador, `$PORT`, migraciones y login verificados en MySQL 8.4.13 LTS, límites de conexión y lectura en la BD, stream del KDS revalidado con timeout), frontend completo (cliente público, login de personal, POS, KDS y bandeja ADMIN) con sesión, checkout y POS resistentes a respuestas tardías o perdidas, pruebas E2E en navegador real contra el gateway, y kit de despliegue en `deploy/gcp/` con preflight (sin ejecutar contra GCP). Checkpoint: `docs/superpowers/plans/dia11-contexto.md`.
 
 ## Servicios
 
@@ -74,7 +74,22 @@ docker compose --profile test run --rm --build frontend-tests
 - Backend: el runner usa la base `ryva_burgers_test` y la base lógica de Redis `1`, así que no toca los datos de desarrollo. Las guardas de `tests/architecture/` fallan si se rompe la separación por capas (sin SQL ni reglas de negocio en routers, `main.py` ≤ 40 líneas, ningún `.py` > 300 líneas, ni siquiera en `tests/`) o si un Dockerfile no respeta `$PORT`.
 - Frontend (perfil `test`): `tsc --noEmit` + Vitest sin red (`network_mode: none`).
 - MySQL 8.4 (perfil `mysqlcheck`): levanta un MySQL 8.4 efímero, comprueba el login con `caching_sha2_password` y corre `upgrade → downgrade → upgrade → alembic check` con la imagen `admin-api` (paridad con Cloud SQL).
-- Preflight del despliegue: corre `deploy.ps1 -Execute` contra `gcloud` y `docker` falsos y comprueba que se niega con parámetros vacíos o secretos no habilitados.
+- Preflight del despliegue: corre `deploy.ps1 -Execute` contra `gcloud` y `docker` falsos y comprueba que se niega con parámetros vacíos o secretos no habilitados, y que las variables llegan intactas en un YAML temporal que siempre se borra.
+
+### E2E en navegador real (`e2e/`)
+
+Playwright contra el gateway nginx de un stack aparte (proyecto Compose `ryva-e2e`, `http://127.0.0.1:8090`), con sus propios volúmenes, secretos (`.env.e2e`, generado) y Telegram simulado. No lee `.env` ni toca los datos de desarrollo; pueden convivir. Usa el Microsoft Edge instalado (`E2E_CHANNEL=chrome` para Chrome).
+
+```powershell
+npm --prefix e2e ci
+.\scripts\e2e_stack.ps1 -Action up
+npm --prefix e2e test
+.\scripts\e2e_stack.ps1 -Action down
+```
+
+- Tras cambiar el SPA: `-Action web`. Tras cambiar el backend: `-Action up`. `down` borra solo los volúmenes de `ryva-e2e`.
+- Tarda poco más de un minuto: la resincronización del KDS se espera de verdad (30 s).
+- Cada prueba crea sus cuentas y pedidos: corren en paralelo y se pueden repetir sin limpiar.
 
 ## Reglas de negocio y seguridad
 

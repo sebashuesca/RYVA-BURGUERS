@@ -51,6 +51,14 @@ def test_e2e_only_changes_isolation():
         assert set(service) <= {"env_file", "container_name"}, f"{name} cambia algo más que el aislamiento"
 
 
+def test_e2e_revalidation_stays_above_the_db_read_timeout():
+    """Invariante del Día 10: el hilo de una revalidación colgada muere antes de que empiece la siguiente."""
+    example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    read_timeout = float(re.search(r"^DB_READ_TIMEOUT_SECONDS=(\S+)", example, re.M).group(1))
+    script = STACK_PS1.read_text(encoding="utf-8-sig")
+    assert float(re.search(r"KDS_STREAM_REVALIDATE_SECONDS = '(\d+)'", script).group(1)) > read_timeout
+
+
 def test_stack_script_only_touches_its_project():
     source = STACK_PS1.read_text(encoding="utf-8-sig")
     # Un único punto llama a docker, siempre con el proyecto fijo.

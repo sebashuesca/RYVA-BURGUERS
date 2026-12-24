@@ -77,7 +77,8 @@ test("revocar la sesión corta el stream y saca al usuario", async ({ page }) =>
   await openKds(page, kitchen);
 
   await deactivate(kitchen);
-  await expect(page).toHaveURL("/staff/login", { timeout: 15_000 });
+  // El stack E2E revalida cada 12 s (scripts/e2e_stack.ps1).
+  await expect(page).toHaveURL("/staff/login", { timeout: 20_000 });
   expect(await page.evaluate(() => sessionStorage.getItem("ryva.session"))).toBeNull();
 
   // Ni reconexiones ni peticiones de la cola: 5 s cubren de sobra el primer reintento (1 s).
