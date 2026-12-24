@@ -89,7 +89,7 @@ npm --prefix e2e test
 
 - Tras cambiar el SPA: `-Action web`. Tras cambiar el backend: `-Action up`. `down` borra solo los volúmenes de `ryva-e2e`.
 - Tarda poco más de un minuto: la resincronización del KDS se espera de verdad (30 s).
-- Cada prueba crea sus cuentas y pedidos: corren en paralelo y se pueden repetir. Haz `down` y `up` cada ~20 vueltas: la bandeja del ADMIN lista como mucho 200 pedidos y las pruebas del POS la consultan.
+- Cada prueba crea sus cuentas y pedidos: corren en paralelo y se pueden repetir sin limpiar.
 - Si borras `.env.e2e` a mano, ejecuta `down` antes de `up`: la base conserva la contraseña anterior.
 
 ## Reglas de negocio y seguridad

@@ -4,7 +4,7 @@ Sirve para arrancar la siguiente sesión sin releer todo. Ante cualquier duda ma
 
 ## 1. Estado del repo (al 2026-12-23)
 
-- Rama `feat/sprint01-fullstack-gcp`. Commits del Día 11 sobre `e2dd168`; el push espera aprobación (comprobar con `git status --short --branch`).
+- Rama `feat/sprint01-fullstack-gcp`. Commits del Día 11 sobre `e2dd168`, en `origin` hasta el checkpoint (`e5fcc2d`). El arreglo de la bandeja va después: comprobar si está subido con `git status --short --branch`.
 
   | Commit | Contenido |
   |---|---|
@@ -18,10 +18,11 @@ Sirve para arrancar la siguiente sesión sin releer todo. Ante cualquier duda ma
   | `61bc677` | E2E: rotación y `429` |
   | `2382520` | Revalidación del stack E2E por encima del límite de lectura de la BD |
   | `6e58a27` | Correcciones de la revisión final (§3) |
-  | (este) | Checkpoint |
+  | `e5fcc2d` | Checkpoint |
+  | (este) | La bandeja del ADMIN lista primero los pedidos más nuevos |
 
-- Pruebas: **backend 386** (antes 376), **frontend 156** y **E2E 15**, dos vueltas seguidas en verde. `check_deploy_preflight.ps1` en verde.
-- Sin cambios en `frontend/src`, `services`, `backend`, `gateway` ni `docker-compose.yml`: los contratos del Día 10 siguen igual.
+- Pruebas: **backend 388** (antes 376), **frontend 156** y **E2E 15**, dos vueltas seguidas en verde. `check_deploy_preflight.ps1` en verde.
+- Único cambio de producto: el orden de `GET /api/admin/orders` (por la primera fecha del historial; `ORDERS` no guarda fecha). Sin migración ni cambios en la respuesta; los contratos del Día 10 siguen igual.
 
 ## 2. Lo nuevo
 
@@ -40,7 +41,7 @@ Sin críticos. Corregidos en `6e58a27`:
 ## 4. Pendientes
 
 - **Antes de `-Execute`, con la CLI real** (runbook, lista del primer despliegue): que `--env-vars-file` se combine con `--set-secrets`; que `gcloud.ps1` funcione en modo estricto; `MYSQL_8_4` con `--edition=enterprise`.
-- `GET /api/admin/orders` devuelve como mucho 200 pedidos **sin orden**: con más de 200 que cumplan el filtro, la bandeja del ADMIN puede omitir los recientes.
+- `GET /api/admin/orders` devuelve los 200 pedidos más nuevos, sin paginación: con más de 200 en un filtro, los más antiguos no se ven y la pantalla no lo avisa.
 - Un aviso atrasado del KDS muestra el estado viejo hasta la siguiente vuelta (≤ 30 s): los eventos no llevan versión.
 - `e2e_stack.ps1`: variables `MYSQL_*` o `NGINX_PORT` exportadas en la terminal ganan a `.env.e2e`; borrar `.env.e2e` a mano exige `down` antes de `up`.
 - `-AdminName` con comas o metacaracteres de `cmd` va en `--args`: usar un nombre simple.
@@ -51,5 +52,5 @@ Sin críticos. Corregidos en `6e58a27`:
 ## 5. Siguiente paso exacto al abrir una sesión nueva
 
 1. Leer este archivo, `README.md` y `deploy/gcp/README.md`.
-2. `git status --short --branch` y correr las suites (386 / 156 / 15).
+2. `git status --short --branch` y correr las suites (388 / 156 / 15).
 3. Si toca desplegar: seguir la lista del runbook, con las comprobaciones de §4 primero.
