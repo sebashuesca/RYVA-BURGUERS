@@ -5,8 +5,9 @@ export default defineConfig({
   testDir: "./tests",
   globalSetup: "./global-setup.ts",
   // Cada prueba crea sus propias cuentas y pedidos: pueden correr a la vez sobre el mismo stack.
+  // Casi todo su tiempo es espera (reintentos de 7 s, resincronización de 30 s), no CPU.
   fullyParallel: true,
-  workers: 3,
+  workers: 5,
   // Sin reintentos: una prueba que solo pasa a la segunda esconde un fallo.
   retries: 0,
   forbidOnly: true,
