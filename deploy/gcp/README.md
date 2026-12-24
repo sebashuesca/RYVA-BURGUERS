@@ -91,8 +91,8 @@ Read-Host -AsSecureString "valor" | ForEach-Object {
 
 Con `-Execute`, el script se niega a arrancar (sin ejecutar ningún comando) si algún parámetro
 de texto está vacío, en blanco o sigue con su valor de ejemplo `<...>` (`-Domain` solo cuenta si
-no se pasa `-SkipLoadBalancer`). `scripts/check_deploy_preflight.ps1` prueba estas negativas con
-`gcloud` y `docker` falsos, sin tocar GCP.
+no se pasa `-SkipLoadBalancer`). También si `cloudrun.env` lleva un secreto. `scripts/check_deploy_preflight.ps1`
+prueba estas negativas y el archivo de variables con `gcloud` y `docker` falsos, sin tocar GCP.
 
 Orden que sigue el script:
 
@@ -123,10 +123,13 @@ Después: apunta el DNS del dominio a la IP `ryva-ip` y espera a que el certific
 3. La cuenta de servicio `ryva-run` tiene `roles/secretmanager.secretAccessor` (y nada más).
 4. `deploy.ps1` **sin** `-Execute` (equivale a `-WhatIf`) con los valores reales: revisa cada
    comando impreso, en especial `--ingress internal-and-cloud-load-balancing` y `--set-secrets`.
-   - **Bloqueante, sin resolver:** `--set-env-vars` usa el separador `^@^`. Si `gcloud` se resuelve
-     como `gcloud.cmd`, Windows se come los `^` y las variables llegan rotas (visto con un doble
-     `.cmd`; la documentación de `gcloud topic escaping` lo advierte). Antes de `-Execute`, pasar las
-     variables con `--env-vars-file` o comprobar con la CLI real que llegan intactas.
+   - Las variables no secretas van en un YAML temporal por servicio (`--env-vars-file`), que el script
+     borra siempre; en este modo se imprimen debajo de cada comando. Está probado con dobles
+     `gcloud.cmd` y `gcloud.ps1`, no con la CLI real.
+   - **Comprobar con `gcloud` real antes de `-Execute`:** `gcloud run deploy --help` y
+     `gcloud run jobs deploy --help` listan `--env-vars-file`. La documentación no dice si se combina con
+     `--set-secrets`: tras crear el job `ryva-migrate`, `gcloud run jobs describe ryva-migrate --region $R`
+     debe mostrar las variables **y** los 4 secretos.
 5. Aprobación explícita del responsable del proyecto (crear recursos cuesta dinero).
 6. `deploy.ps1 ... -Execute`: preflight → imágenes → job `ryva-migrate` → servicios → balanceador.
 7. `deploy.ps1 ... -SkipBuild -SkipLoadBalancer -RunBootstrapAdmin -Execute` para crear el primer

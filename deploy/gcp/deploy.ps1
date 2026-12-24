@@ -108,15 +108,49 @@ function Read-EnvSections {
 
 $EnvSections = Read-EnvSections
 
-# `^@^` cambia el separador de gcloud para admitir comas en valores (TRUSTED_PROXY_CIDRS).
+# Variables de [common] más las del servicio. Un secreto aquí acabaría en disco y en claro: se rechaza.
 function Get-EnvVars([string]$Service) {
+    $forbidden = @($CommonSecrets + $TelegramSecrets | ForEach-Object { $_.Split('=', 2)[0] })
     $merged = [ordered]@{}
     foreach ($section in @('common', $Service)) {
         if ($EnvSections.Contains($section)) {
             foreach ($key in $EnvSections[$section].Keys) { $merged[$key] = $EnvSections[$section][$key] }
         }
     }
-    return '^@^' + (($merged.Keys | ForEach-Object { "$_=$($merged[$_])" }) -join '@')
+    $leaked = @($merged.Keys | Where-Object { $forbidden -contains $_ })
+    if ($leaked.Count -gt 0) { throw "cloudrun.env no puede llevar secretos: $($leaked -join ', '). Van en Secret Manager." }
+    return $merged
+}
+
+# YAML con todos los valores entre comillas simples: solo `'` necesita escape y "3306" sigue siendo texto.
+function ConvertTo-EnvYaml($Vars) {
+    $lines = foreach ($key in $Vars.Keys) {
+        if ($Vars[$key] -match '[\x00-\x1F\x7F]') { throw "$key tiene un salto de línea o un carácter de control." }
+        "${key}: '$($Vars[$key].Replace("'", "''"))'`n"
+    }
+    return -join $lines
+}
+
+# Añade --env-vars-file con un YAML temporal y lo borra siempre. En la línea de comandos los valores se
+# romperían: si gcloud se resuelve como gcloud.cmd, cmd.exe interpreta `^`, `&` y `%`.
+function Invoke-GcloudWithEnv {
+    param([string]$Service, [string[]]$Arguments)
+    if (-not $Execute -or $WhatIfPreference) {
+        Invoke-Step 'gcloud' ($Arguments + @('--env-vars-file', '<temporal>'))
+        $EnvYaml[$Service].TrimEnd("`n").Split("`n") | ForEach-Object { Write-Host "             $_" }
+        return
+    }
+    # La extensión importa: gcloud también admite el formato .env.
+    $file = Join-Path ([IO.Path]::GetTempPath()) "ryva-env-$Service-$([guid]::NewGuid().ToString('N')).yaml"
+    try {
+        [IO.File]::WriteAllText($file, $EnvYaml[$Service], (New-Object Text.UTF8Encoding $false))
+        Invoke-Step 'gcloud' ($Arguments + @('--env-vars-file', $file))
+    }
+    finally {
+        # Un fallo al borrar avisa, pero no tapa el error de gcloud.
+        try { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } }
+        catch { Write-Warning "No se pudo borrar ${file}: $($_.Exception.Message)" }
+    }
 }
 
 function Get-Image([string]$Name) {
@@ -129,13 +163,10 @@ function Deploy-Service {
         '--image', (Get-Image $Svc.Name), '--port', [string]$Svc.Port,
         '--ingress', 'internal-and-cloud-load-balancing', '--allow-unauthenticated',
         '--service-account', $SaEmail)
-    if ($Svc.Vpc) {
-        $a += @('--network', $Network, '--subnet', $Subnet, '--vpc-egress', 'private-ranges-only',
-            '--set-env-vars', (Get-EnvVars $Svc.Name))
-    }
+    if ($Svc.Vpc) { $a += @('--network', $Network, '--subnet', $Subnet, '--vpc-egress', 'private-ranges-only') }
     if ($Svc.Secrets.Count -gt 0) { $a += @('--set-secrets', ($Svc.Secrets -join ',')) }
     $a += $Svc.Flags
-    Invoke-Step 'gcloud' $a
+    if ($EnvYaml.Contains($Svc.Name)) { Invoke-GcloudWithEnv $Svc.Name $a } else { Invoke-Step 'gcloud' $a }
 }
 
 # Con -Execute no se arranca nada si algún parámetro está vacío o sigue con su valor de ejemplo (<...>).
@@ -181,10 +212,14 @@ function Test-SecretsExist {
 
 $Where = @('--project', $ProjectId, '--region', $Region)
 $JobCommon = $Where + @('--service-account', $SaEmail, '--network', $Network, '--subnet', $Subnet,
-    '--vpc-egress', 'private-ranges-only', '--set-env-vars', (Get-EnvVars 'admin-api'),
+    '--vpc-egress', 'private-ranges-only',
     '--set-secrets', ($CommonSecrets -join ','), '--max-retries', '0', '--task-timeout', '600s')
 
 Assert-DeployInputs
+
+# Se prepara todo antes del primer comando: un valor inválido no deja el despliegue a medias.
+$EnvYaml = @{}
+foreach ($svc in $Services) { if ($svc.Vpc) { $EnvYaml[$svc.Name] = ConvertTo-EnvYaml (Get-EnvVars $svc.Name) } }
 
 Push-Location $RepoRoot
 try {
@@ -201,14 +236,14 @@ try {
     }
 
     Write-Host '== 2. Migraciones (obligatorio antes de desplegar servicios)'
-    Invoke-Step 'gcloud' (@('run', 'jobs', 'deploy', 'ryva-migrate', '--image', (Get-Image 'admin-api'), '--command', 'alembic', '--args', 'upgrade,head') + $JobCommon)
+    Invoke-GcloudWithEnv 'admin-api' (@('run', 'jobs', 'deploy', 'ryva-migrate', '--image', (Get-Image 'admin-api'), '--command', 'alembic', '--args', 'upgrade,head') + $JobCommon)
     Invoke-Step 'gcloud' (@('run', 'jobs', 'execute', 'ryva-migrate', '--wait') + $Where)
 
     Write-Host '== 3. Servicios Cloud Run'
     foreach ($svc in $Services) { Deploy-Service $svc }
 
     Write-Host '== 4. Primer ADMIN (la contraseña de un solo uso sale UNA vez en el log del job)'
-    Invoke-Step 'gcloud' (@('run', 'jobs', 'deploy', 'ryva-bootstrap-admin', '--image', (Get-Image 'admin-api'), '--command', 'python', '--args', "-m,backend.scripts.bootstrap_admin,--email,$AdminEmail,--nombre,$AdminName") + $JobCommon)
+    Invoke-GcloudWithEnv 'admin-api' (@('run', 'jobs', 'deploy', 'ryva-bootstrap-admin', '--image', (Get-Image 'admin-api'), '--command', 'python', '--args', "-m,backend.scripts.bootstrap_admin,--email,$AdminEmail,--nombre,$AdminName") + $JobCommon)
     if ($RunBootstrapAdmin) {
         Invoke-Step 'gcloud' (@('run', 'jobs', 'execute', 'ryva-bootstrap-admin', '--wait') + $Where)
     }
